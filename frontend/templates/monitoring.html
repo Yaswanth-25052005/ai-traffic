@@ -1,0 +1,570 @@
+{% extends "base.html" %}
+
+{% block title %}Live Monitoring{% endblock %}
+{% block page_title %}Junction Live Monitoring{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Live Junction Monitoring & AI Vehicle Tracking</h1>
+    <p class="page-description">Real-time edge sensor feeds, traffic signal states, and YOLO vehicle detection and tracking stream.</p>
+  </div>
+  <div>
+    <button class="btn btn-secondary btn-sm" id="btn-refresh-monitoring">
+      <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+        <polyline points="23 4 23 10 17 10"></polyline>
+        <polyline points="1 20 1 14 7 14"></polyline>
+        <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"></path>
+      </svg>
+      Refresh Feeds
+    </button>
+  </div>
+</div>
+
+<!-- Monitoring Top Metric Cards (4 Cards) -->
+<div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+  <!-- 1. Camera Connection Status -->
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Camera Status</span>
+      <div style="margin-top: 6px;">
+        <span class="badge badge-rejected" id="camera-status-badge">Not connected – hardware integration pending</span>
+      </div>
+      <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;" id="camera-source-subtext">ESP32-CAM / Video Feed (Phase 4)</span>
+    </div>
+    <div class="stat-icon danger" id="camera-status-icon">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <path d="M23 7l-7 5 7 5V7z"></path>
+        <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+      </svg>
+    </div>
+  </div>
+
+  <!-- 2. Traffic Signal Status -->
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Traffic Signal State</span>
+      <div style="display: flex; align-items: center; gap: 8px; margin-top: 6px;">
+        <div id="signal-light-pill" style="display: flex; gap: 4px; background: #0f172a; padding: 4px 8px; border-radius: 12px;">
+          <span id="light-red" style="width: 10px; height: 10px; border-radius: 50%; background: #334155; display: inline-block;"></span>
+          <span id="light-yellow" style="width: 10px; height: 10px; border-radius: 50%; background: #334155; display: inline-block;"></span>
+          <span id="light-green" style="width: 10px; height: 10px; border-radius: 50%; background: #334155; display: inline-block;"></span>
+        </div>
+        <strong id="signal-state-text" style="font-size: 14px;">Awaiting Data</strong>
+      </div>
+      <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;" id="signal-source-badge">Source: Sensor Stream</span>
+    </div>
+    <div class="stat-icon warning">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <circle cx="12" cy="6" r="2"></circle>
+        <circle cx="12" cy="12" r="2"></circle>
+        <circle cx="12" cy="18" r="2"></circle>
+        <rect x="7" y="2" width="10" height="20" rx="2"></rect>
+      </svg>
+    </div>
+  </div>
+
+  <!-- 3. Vehicle Detection Count -->
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Total Vehicles Counted</span>
+      <span class="stat-value" id="live-vehicle-detection-count">0</span>
+      <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;" id="counting-subtext">Virtual line crossing detections</span>
+    </div>
+    <div class="stat-icon primary">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <rect x="1" y="3" width="15" height="13"></rect>
+        <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+        <circle cx="5.5" cy="18.5" r="2.5"></circle>
+        <circle cx="18.5" cy="18.5" r="2.5"></circle>
+      </svg>
+    </div>
+  </div>
+
+  <!-- 4. Active Sensor Telemetry Count -->
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Active Sensors Status</span>
+      <span class="stat-value" id="active-sensors-count">0</span>
+      <span style="font-size: 11px; color: var(--text-muted); margin-top: 4px;" id="active-sensors-subtext">Telemetry streams active</span>
+    </div>
+    <div class="stat-icon info">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"></path>
+      </svg>
+    </div>
+  </div>
+</div>
+
+<!-- Detection Controls Bar -->
+<div class="card" style="margin-bottom: 20px;">
+  <div class="card-body" style="padding: 16px 20px;">
+    <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+      <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <div>
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">VIDEO SOURCE</label>
+          <select id="ai-source-type" class="form-select" style="min-width: 170px;">
+            <option value="sample" selected>Sample Video File</option>
+            <option value="webcam">Laptop Webcam</option>
+          </select>
+        </div>
+
+        <div id="ai-video-path-group">
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">VIDEO PATH</label>
+          <input type="text" id="ai-video-path" class="form-control" value="sample_videos/traffic_sample.mp4" style="min-width: 250px;" placeholder="Relative video file path">
+        </div>
+
+        <div id="ai-webcam-index-group" style="display: none;">
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">CAMERA INDEX</label>
+          <input type="number" id="ai-webcam-index" class="form-control" value="0" min="0" max="5" style="width: 100px;">
+        </div>
+
+        <div>
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">CONFIDENCE</label>
+          <input type="number" id="ai-conf-threshold" class="form-control" value="0.35" min="0.10" max="0.95" step="0.05" style="width: 90px;">
+        </div>
+
+        <div>
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">COUNTING LINE</label>
+          <select id="ai-counting-line" class="form-select" style="min-width: 200px;">
+            <option value="lower" selected>Lower Roadway (75% - Active Zone)</option>
+            <option value="mid">Mid Roadway (60% - Standard)</option>
+            <option value="upper">Upper Roadway (40%)</option>
+          </select>
+        </div>
+
+        <div>
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">DIRECTION</label>
+          <select id="ai-direction" class="form-select" style="min-width: 140px;">
+            <option value="both" selected>Both Directions</option>
+            <option value="down">Downward (dy &gt; 0)</option>
+            <option value="up">Upward (dy &lt; 0)</option>
+          </select>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 10px;">
+        <button id="btn-start-detection" class="btn btn-success">
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="currentColor">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          Start AI Detection
+        </button>
+
+        <button id="btn-stop-detection" class="btn btn-danger" disabled>
+          <svg viewBox="0 0 24 24" width="16" height="16" stroke="currentColor" stroke-width="2" fill="currentColor">
+            <rect x="6" y="6" width="12" height="12"></rect>
+          </svg>
+          Stop Detection
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Real-Time Classification, Tracking Counters & Violations HUD -->
+<div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); margin-bottom: 20px;">
+  <div class="stat-card" style="padding: 12px 16px;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px;">Cars</span>
+      <span class="stat-value" id="count-cars" style="font-size: 20px; color: #3b82f6;">0</span>
+    </div>
+  </div>
+  <div class="stat-card" style="padding: 12px 16px;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px;">Motorcycles</span>
+      <span class="stat-value" id="count-motorcycles" style="font-size: 20px; color: #10b981;">0</span>
+    </div>
+  </div>
+  <div class="stat-card" style="padding: 12px 16px;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px;">Buses</span>
+      <span class="stat-value" id="count-buses" style="font-size: 20px; color: #f59e0b;">0</span>
+    </div>
+  </div>
+  <div class="stat-card" style="padding: 12px 16px;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px;">Trucks</span>
+      <span class="stat-value" id="count-trucks" style="font-size: 20px; color: #8b5cf6;">0</span>
+    </div>
+  </div>
+  <div class="stat-card" style="padding: 12px 16px;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px;">Active Tracked</span>
+      <span class="stat-value" id="count-active-tracked" style="font-size: 20px; color: #ec4899;">0</span>
+    </div>
+  </div>
+  <div class="stat-card" style="padding: 12px 16px;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px;">Stream FPS</span>
+      <span class="stat-value" id="stream-fps" style="font-size: 20px; color: #06b6d4;">0.0</span>
+    </div>
+  </div>
+  <div class="stat-card" style="padding: 12px 16px; border-left: 3px solid #ef4444;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px; color: #ef4444;">Red Light Viol.</span>
+      <span class="stat-value" id="count-red-light" style="font-size: 20px; color: #ef4444;">0</span>
+    </div>
+  </div>
+  <div class="stat-card" style="padding: 12px 16px; border-left: 3px solid #f97316;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px; color: #f97316;">No Helmet Viol.</span>
+      <span class="stat-value" id="count-no-helmet" style="font-size: 20px; color: #f97316;">0</span>
+    </div>
+  </div>
+  <div class="stat-card" style="padding: 12px 16px; border-left: 3px solid #dc2626;">
+    <div class="stat-info">
+      <span class="stat-label" style="font-size: 11px; color: #dc2626;">Total Violations</span>
+      <span class="stat-value" id="count-total-violations" style="font-size: 20px; color: #dc2626;">0</span>
+    </div>
+  </div>
+</div>
+
+<!-- Main Row: Large Camera Preview & Edge Sensors Overview -->
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 24px;">
+  <!-- Large Camera Preview Area -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header" style="background-color: #0f172a; color: #ffffff; border-bottom: 1px solid #1e293b;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span id="stream-status-dot" style="width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block;"></span>
+        <strong style="font-size: 13.5px; letter-spacing: 0.5px;">CAMERA FEED &bull; JUNCTION NORTH (CAM-01)</strong>
+      </div>
+      <span class="badge" id="stream-status-pill" style="background: #1e293b; color: #94a3b8; border: 1px solid #334155;">STANDBY</span>
+    </div>
+
+    <!-- Surveillance Monitor Box -->
+    <div id="video-monitor-box" style="background: #020617; min-height: 420px; position: relative; display: flex; flex-direction: column; justify-content: center; align-items: center; border-radius: 0 0 var(--radius-md) var(--radius-md); overflow: hidden; color: #94a3b8; padding: 0; text-align: center;">
+      <!-- Corner Reticle Overlays -->
+      <div style="position: absolute; top: 12px; left: 12px; width: 16px; height: 16px; border-top: 2px solid #3b82f6; border-left: 2px solid #3b82f6; pointer-events: none; z-index: 5;"></div>
+      <div style="position: absolute; top: 12px; right: 12px; width: 16px; height: 16px; border-top: 2px solid #3b82f6; border-right: 2px solid #3b82f6; pointer-events: none; z-index: 5;"></div>
+      <div style="position: absolute; bottom: 12px; left: 12px; width: 16px; height: 16px; border-bottom: 2px solid #3b82f6; border-left: 2px solid #3b82f6; pointer-events: none; z-index: 5;"></div>
+      <div style="position: absolute; bottom: 12px; right: 12px; width: 16px; height: 16px; border-bottom: 2px solid #3b82f6; border-right: 2px solid #3b82f6; pointer-events: none; z-index: 5;"></div>
+
+      <!-- Center Standby Notice (Shown when stopped) -->
+      <div id="camera-standby-view" style="max-width: 460px; z-index: 2; padding: 24px;">
+        <div style="width: 64px; height: 64px; border-radius: 50%; background: rgba(30, 41, 59, 0.8); border: 1px solid #334155; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px; color: #64748b;">
+          <svg viewBox="0 0 24 24" width="32" height="32" stroke="currentColor" stroke-width="1.8" fill="none">
+            <path d="M23 7l-7 5 7 5V7z"></path>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+        </div>
+        <h3 style="color: #f8fafc; font-size: 18px; font-weight: 700; margin-bottom: 8px;">
+          Camera integration will be available in Phase 4.
+        </h3>
+        <p style="font-size: 13px; color: #94a3b8; line-height: 1.5; margin-bottom: 16px;">
+          Hardware-level video capture via ESP32-CAM and local OpenCV video pipelines are scheduled for deployment in Phase 4.
+        </p>
+        <span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.3); font-size: 12px; padding: 6px 12px;">
+          Not connected – hardware integration pending
+        </span>
+      </div>
+
+      <!-- Active Live Video Stream (Shown when running) -->
+      <div id="camera-active-view" style="display: none; width: 100%; height: 100%; position: relative;">
+        <img id="live-stream-image" src="" alt="Live AI Detection Stream" style="width: 100%; height: auto; max-height: 520px; object-fit: contain; display: block; margin: 0 auto;">
+      </div>
+
+      <!-- Bottom Stream Telemetry Bar -->
+      <div style="position: absolute; bottom: 8px; left: 16px; right: 16px; display: flex; justify-content: space-between; font-size: 11px; font-family: monospace; color: #94a3b8; background: rgba(15, 23, 42, 0.7); padding: 4px 10px; border-radius: 4px; z-index: 6;">
+        <span id="telemetry-stream-meta">FPS: 0.0 &bull; RESOLUTION: 640x480 &bull; YOLO11n</span>
+        <span id="telemetry-channel-meta">CHANNEL: CH-01 &bull; PROTOCOL: MJPEG STREAM</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edge Sensors Status Card -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">Sensor Health & State</div>
+      <span class="badge badge-secondary" id="sensor-health-count-badge">Live Feeds</span>
+    </div>
+    <div class="card-body">
+      <div style="display: flex; flex-direction: column; gap: 14px;" id="sensor-health-list">
+        <!-- Populated via JS -->
+        <div style="text-align: center; color: var(--text-muted); padding: 20px;">Loading sensor states...</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ANPR (Automatic Number Plate Recognition) Section - Phase 5 -->
+<div style="display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; margin-bottom: 24px;">
+  <!-- Latest Recognized Plate Card -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header" style="background-color: #0f172a; color: #ffffff; border-bottom: 1px solid #1e293b;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3b82f6;"></span>
+        <strong style="font-size: 13.5px; letter-spacing: 0.5px;">LATEST NUMBER PLATE RECOGNITION</strong>
+      </div>
+      <span class="badge" id="anpr-status-badge" style="background: #1e293b; color: #94a3b8; border: 1px solid #334155;">STANDBY</span>
+    </div>
+    <div class="card-body" style="padding: 20px;">
+      <div style="display: flex; gap: 20px; align-items: center; flex-wrap: wrap;">
+        <!-- Plate Visual Mockup / Badge -->
+        <div style="display: flex; flex-direction: column; align-items: center; gap: 8px;">
+          <div id="anpr-plate-display-box" style="display: inline-flex; align-items: stretch; border: 2px solid #000; border-radius: 6px; overflow: hidden; background: #ffffff; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.3); min-width: 220px; height: 50px;">
+            <div style="background: #003399; color: #ffcc00; font-size: 10px; font-weight: 800; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 2px 6px; border-right: 1px solid #000;">
+              <span>&#127470;&#127475;</span>
+              <span style="font-size: 8px; color: #ffffff; letter-spacing: 0.5px;">IND</span>
+            </div>
+            <div style="display: flex; align-items: center; justify-content: center; flex: 1; padding: 0 12px; font-family: 'Consolas', 'Courier New', monospace; font-size: 22px; font-weight: 900; letter-spacing: 2.5px; color: #000000;" id="anpr-latest-plate-text">
+              --
+            </div>
+          </div>
+          <!-- Cropped Plate Evidence Thumbnail -->
+          <div style="width: 220px; height: 70px; background: #0f172a; border: 1px dashed #334155; border-radius: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+            <img id="anpr-latest-crop" src="" alt="Plate Crop" style="width: 100%; height: 100%; object-fit: contain; display: none;">
+            <span id="anpr-latest-crop-placeholder" style="font-size: 11px; color: #64748b;">No plate crop yet</span>
+          </div>
+        </div>
+
+        <!-- Plate Recognition Details -->
+        <div style="flex: 1; min-width: 220px;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px;">
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Tracking ID</span>
+              <strong id="anpr-latest-track-id" style="font-size: 14px;">--</strong>
+            </div>
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Vehicle Type</span>
+              <strong id="anpr-latest-vehicle-type" style="font-size: 14px;">--</strong>
+            </div>
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">OCR Confidence</span>
+              <strong id="anpr-latest-ocr-conf" style="font-size: 14px;">--</strong>
+            </div>
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Database Match</span>
+              <span class="badge" id="anpr-latest-match-badge" style="background: #334155; color: #94a3b8;">AWAITING</span>
+            </div>
+            <div style="grid-column: span 2;">
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Owner / Model</span>
+              <strong id="anpr-latest-owner-info" style="font-size: 13px; color: var(--primary);">--</strong>
+            </div>
+            <div style="grid-column: span 2;">
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Timestamp</span>
+              <span id="anpr-latest-timestamp" style="font-size: 12px; color: var(--text-muted);">--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ANPR Pipeline Telemetry & Stats Card -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">ANPR Telemetry &amp; Status</div>
+      <span class="badge badge-primary">Phase 5</span>
+    </div>
+    <div class="card-body">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+        <div style="background: var(--bg-hover, #f8fafc); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <span style="font-size: 11px; color: var(--text-muted); display: block;">Plates Detected</span>
+          <strong id="anpr-stat-detected" style="font-size: 20px; color: #3b82f6;">0</strong>
+        </div>
+        <div style="background: var(--bg-hover, #f8fafc); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <span style="font-size: 11px; color: var(--text-muted); display: block;">Plates Recognized</span>
+          <strong id="anpr-stat-recognized" style="font-size: 20px; color: #10b981;">0</strong>
+        </div>
+        <div style="background: var(--bg-hover, #f8fafc); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <span style="font-size: 11px; color: var(--text-muted); display: block;">Format Validated</span>
+          <strong id="anpr-stat-validated" style="font-size: 20px; color: #f59e0b;">0</strong>
+        </div>
+        <div style="background: var(--bg-hover, #f8fafc); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <span style="font-size: 11px; color: var(--text-muted); display: block;">DB Demo Matches</span>
+          <strong id="anpr-stat-matches" style="font-size: 20px; color: #8b5cf6;">0</strong>
+        </div>
+      </div>
+      <div style="font-size: 12px; color: var(--text-muted); line-height: 1.5; padding-top: 6px; border-top: 1px solid var(--border-color, #e2e8f0);">
+        <div><strong>Plate Model:</strong> YOLOv8n License Plate Detector (5.95 MB)</div>
+        <div><strong>OCR Engine:</strong> EasyOCR (English, CPU Mode, Consensus)</div>
+        <div><strong>Verification:</strong> Demonstration SQLite database lookup</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Recent License Plate Recognitions Table -->
+<div class="card" style="margin-bottom: 24px;">
+  <div class="card-header">
+    <div class="card-title">Recent License Plate Recognitions</div>
+    <span class="badge badge-secondary" id="anpr-history-count-badge">0 Records</span>
+  </div>
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Plate Image</th>
+          <th>Plate Number</th>
+          <th>Track ID</th>
+          <th>Vehicle Type</th>
+          <th>OCR Conf</th>
+          <th>Plate Conf</th>
+          <th>Status</th>
+          <th>Registered Owner / Model</th>
+          <th>Recognized At</th>
+        </tr>
+      </thead>
+      <tbody id="anpr-recognitions-table-body">
+        <tr>
+          <td colspan="9" class="empty-state">No license plates recognized yet. Start AI detection to begin live ANPR.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Phase 6: Traffic Violation Detection & Live Infractions -->
+<div style="display: grid; grid-template-columns: 1.3fr 1fr; gap: 20px; margin-bottom: 24px;">
+  <!-- Latest Violation Candidate Card -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header" style="background-color: #0f172a; color: #ffffff; border-bottom: 1px solid #1e293b;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ef4444;"></span>
+        <strong style="font-size: 13.5px; letter-spacing: 0.5px;">LATEST VIOLATION CANDIDATE</strong>
+      </div>
+      <span class="badge" id="violation-status-badge" style="background: #1e293b; color: #94a3b8; border: 1px solid #334155;">STANDBY</span>
+    </div>
+    <div class="card-body" style="padding: 20px;">
+      <div style="display: flex; gap: 20px; align-items: center; flex-wrap: wrap;">
+        <!-- Evidence Snapshot Preview -->
+        <div style="width: 200px; height: 120px; background: #0f172a; border: 1px dashed #334155; border-radius: 6px; display: flex; align-items: center; justify-content: center; overflow: hidden;">
+          <img id="viol-latest-evidence-img" src="" alt="Evidence Thumbnail" style="width: 100%; height: 100%; object-fit: cover; display: none;">
+          <span id="viol-latest-evidence-placeholder" style="font-size: 11px; color: #64748b; padding: 10px; text-align: center;">No violation evidence yet</span>
+        </div>
+
+        <!-- Violation Details -->
+        <div style="flex: 1; min-width: 200px;">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 13px;">
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Infraction Type</span>
+              <strong id="viol-latest-type" style="font-size: 14px; color: #ef4444;">--</strong>
+            </div>
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Track ID</span>
+              <strong id="viol-latest-track-id" style="font-size: 14px;">--</strong>
+            </div>
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">License Plate</span>
+              <strong id="viol-latest-plate" style="font-size: 14px;">--</strong>
+            </div>
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Signal State</span>
+              <span class="badge" id="viol-latest-signal-badge" style="background: #334155; color: #94a3b8;">--</span>
+            </div>
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">AI Confidence</span>
+              <strong id="viol-latest-conf" style="font-size: 14px;">--</strong>
+            </div>
+            <div>
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Review Status</span>
+              <span class="badge badge-warning" id="viol-latest-review-status">PENDING</span>
+            </div>
+            <div style="grid-column: span 2;">
+              <span style="font-size: 11px; color: var(--text-muted); display: block;">Timestamp</span>
+              <span id="viol-latest-timestamp" style="font-size: 12px; color: var(--text-muted);">--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Violation Engine Telemetry & Logic Card -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">Violation Logic &amp; Policies</div>
+      <span class="badge badge-danger">Phase 6</span>
+    </div>
+    <div class="card-body">
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px;">
+        <div style="background: var(--bg-hover, #f8fafc); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <span style="font-size: 11px; color: var(--text-muted); display: block;">Red Light Stops</span>
+          <strong id="viol-stat-red-light" style="font-size: 18px; color: #ef4444;">0</strong>
+        </div>
+        <div style="background: var(--bg-hover, #f8fafc); padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <span style="font-size: 11px; color: var(--text-muted); display: block;">Helmet Violations <span class="badge" style="background: #fef3c7; color: #b45309; font-size: 9px; padding: 1px 4px;">Experimental</span></span>
+          <strong id="viol-stat-no-helmet" style="font-size: 18px; color: #f97316;">0</strong>
+        </div>
+      </div>
+      <div style="font-size: 12px; color: var(--text-muted); line-height: 1.5; padding-top: 6px; border-top: 1px solid var(--border-color, #e2e8f0);">
+        <div><strong>Stop Line:</strong> 2D Parametric Geometry (x: 5%–95%, y: 65%)</div>
+        <div><strong>Signal Sync:</strong> Telemetry fresh check (&lt; 60s timeout, point-in-time)</div>
+        <div><strong>Helmet YOLO:</strong> YOLOv8n Head / Helmet Detection (5.96 MB) <span class="badge" style="background: #fef3c7; color: #b45309; font-size: 10px; margin-left: 4px;">Phase 6 (Experimental)</span></div>
+        <div style="margin-top: 4px; color: #ef4444; font-weight: 500;">
+          Safety Rule: Detections start as 'Pending' review candidates. Low confidence is marked 'Uncertain'. Helmet model is experimental.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Recent Violations Table -->
+<div class="card" style="margin-bottom: 24px;">
+  <div class="card-header">
+    <div class="card-title">Live Infraction Candidates Log</div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <a href="/violations" class="btn btn-secondary btn-sm" style="text-decoration: none;">View All Violations &rarr;</a>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Evidence</th>
+          <th>ID</th>
+          <th>Type</th>
+          <th>Track ID</th>
+          <th>Plate Number</th>
+          <th>Signal</th>
+          <th>Confidence</th>
+          <th>Status</th>
+          <th>Recorded At</th>
+        </tr>
+      </thead>
+      <tbody id="monitoring-violations-table-body">
+        <tr>
+          <td colspan="9" class="empty-state">No violations detected in this session yet.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Recent Sensor Event Telemetry Stream -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">Recent Sensor Telemetry Stream</div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <span class="badge" style="background: #eff6ff; color: #2563eb; border: 1px solid #bfdbfe;">
+        Simulated &amp; Hardware Segregated
+      </span>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Event ID</th>
+          <th>Sensor ID</th>
+          <th>Sensor Type</th>
+          <th>Event Value</th>
+          <th>Source Classification</th>
+          <th>Received Time</th>
+          <th>Raw Telemetry</th>
+        </tr>
+      </thead>
+      <tbody id="monitoring-sensors-table-body">
+        <tr>
+          <td colspan="7" class="empty-state">Loading sensor stream...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/monitoring.js') }}"></script>
+{% endblock %}

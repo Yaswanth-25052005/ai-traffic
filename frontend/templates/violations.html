@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}Violation Management{% endblock %}
+{% block page_title %}Traffic Violations{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Traffic Infraction Log</h1>
+    <p class="page-description">Review automated violation detections, inspect visual evidence, and verify infringement status.</p>
+  </div>
+</div>
+
+<!-- Filters Bar -->
+<div class="filter-bar">
+  <div>
+    <label class="form-label" style="font-size: 11px; text-transform: uppercase;">Violation Type</label>
+    <select id="filter-type" class="form-select">
+      <option value="">All Types</option>
+      <option value="red_light">Red Light Violation</option>
+      <option value="no_helmet">No Helmet</option>
+      <option value="triple_riding">Triple Riding</option>
+      <option value="overspeeding">Overspeeding</option>
+    </select>
+  </div>
+
+  <div>
+    <label class="form-label" style="font-size: 11px; text-transform: uppercase;">Review Status</label>
+    <select id="filter-status" class="form-select">
+      <option value="">All Statuses</option>
+      <option value="pending">Pending</option>
+      <option value="approved">Approved</option>
+      <option value="rejected">Rejected</option>
+    </select>
+  </div>
+
+  <div style="flex: 1; min-width: 200px;">
+    <label class="form-label" style="font-size: 11px; text-transform: uppercase;">Plate Number</label>
+    <input type="text" id="filter-plate" class="form-control" placeholder="Search plate (e.g. DL-01)...">
+  </div>
+
+  <div style="align-self: flex-end; display: flex; gap: 8px;">
+    <button class="btn btn-primary" id="btn-apply-filters">Apply Filters</button>
+    <button class="btn btn-secondary" id="btn-reset-filters">Reset</button>
+  </div>
+</div>
+
+<!-- Violations Table Card -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title" id="violations-table-title">Violation History</div>
+    <span class="badge badge-secondary" id="violations-count-badge">0 Records</span>
+  </div>
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Plate Number</th>
+          <th>Violation Type</th>
+          <th>Confidence</th>
+          <th>Recorded At</th>
+          <th>Evidence</th>
+          <th>Review Status</th>
+          <th style="text-align: right;">Review Actions</th>
+        </tr>
+      </thead>
+      <tbody id="violations-table-body">
+        <tr>
+          <td colspan="8" class="empty-state">Loading violations...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Violation Details Modal -->
+<div class="modal-backdrop" id="modal-violation-detail">
+  <div class="modal-dialog" style="max-width: 580px;">
+    <div class="modal-header">
+      <div class="modal-title" id="modal-detail-title">Violation Details</div>
+      <button class="modal-close" onclick="closeModal('modal-violation-detail')">&times;</button>
+    </div>
+    <div class="modal-body" id="modal-detail-content">
+      <!-- Populated dynamically via JS -->
+    </div>
+    <div class="modal-footer" id="modal-detail-actions">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('modal-violation-detail')">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Status Update Confirmation Modal -->
+<div class="modal-backdrop" id="modal-status-confirm">
+  <div class="modal-dialog" style="max-width: 440px;">
+    <div class="modal-header">
+      <div class="modal-title" id="status-confirm-title">Confirm Review Decision</div>
+      <button class="modal-close" onclick="closeModal('modal-status-confirm')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size: 13.5px;" id="status-confirm-msg">Update status?</p>
+      <div class="form-group" style="margin-top: 14px;">
+        <label class="form-label" for="status-notes">Reviewer Notes (Optional):</label>
+        <textarea id="status-notes" class="form-control" rows="2" placeholder="e.g. Verified license plate and red signal visually."></textarea>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('modal-status-confirm')">Cancel</button>
+      <button type="button" class="btn btn-primary" id="btn-submit-status-update">Confirm Decision</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/violations.js') }}"></script>
+{% endblock %}

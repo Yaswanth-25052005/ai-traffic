@@ -1,0 +1,27 @@
+# ==============================================================================
+# Smart Traffic Violation Detection System - Dependencies
+# ==============================================================================
+
+# Core Web Framework
+Flask>=3.0.0,<4.0.0
+
+# Environment Management
+python-dotenv>=1.0.0,<2.0.0
+
+# Testing Framework
+pytest>=8.0.0,<9.0.0
+
+# Phase 4: AI Vehicle Detection & Tracking
+# Lightweight, CPU-friendly Ultralytics YOLO & OpenCV computer vision stack
+ultralytics>=8.3.0
+lapx>=0.13.0
+opencv-python>=4.8.0
+numpy>=1.26.0
+
+# Phase 5: Automatic Number Plate Recognition (ANPR) & OCR
+easyocr>=1.7.0
+
+# ==============================================================================
+# Future Phases (Reserved):
+# Phase 6 (Traffic Violations & IoT): paho-mqtt
+# ==============================================================================

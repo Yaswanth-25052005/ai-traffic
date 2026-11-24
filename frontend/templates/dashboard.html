@@ -1,0 +1,208 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard Overview{% endblock %}
+{% block page_title %}Dashboard Overview{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Live Traffic Monitoring Center</h1>
+    <p class="page-description">Real-time edge analytics, automated violation summaries, and sensor telemetry.</p>
+  </div>
+  <div>
+    <button class="btn btn-secondary btn-sm" id="btn-refresh-dashboard">
+      <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+        <polyline points="23 4 23 10 17 10"></polyline>
+        <polyline points="1 20 1 14 7 14"></polyline>
+        <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"></path>
+      </svg>
+      Refresh Data
+    </button>
+  </div>
+</div>
+
+<!-- Summary Cards (5 Metrics) -->
+<div class="stats-grid">
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Total Vehicles</span>
+      <span class="stat-value" id="stat-total-vehicles">0</span>
+    </div>
+    <div class="stat-icon primary">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <rect x="1" y="3" width="15" height="13"></rect>
+        <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+        <circle cx="5.5" cy="18.5" r="2.5"></circle>
+        <circle cx="18.5" cy="18.5" r="2.5"></circle>
+      </svg>
+    </div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Total Violations</span>
+      <span class="stat-value" id="stat-total-violations">0</span>
+    </div>
+    <div class="stat-icon info">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"></path>
+        <line x1="12" y1="9" x2="12" y2="13"></line>
+        <line x1="12" y1="17" x2="12.01" y2="17"></line>
+      </svg>
+    </div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Pending Review</span>
+      <span class="stat-value" id="stat-pending-violations">0</span>
+    </div>
+    <div class="stat-icon warning">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <circle cx="12" cy="12" r="10"></circle>
+        <polyline points="12 6 12 12 14 14"></polyline>
+      </svg>
+    </div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Approved Violations</span>
+      <span class="stat-value" id="stat-approved-violations">0</span>
+    </div>
+    <div class="stat-icon success">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <path d="M22 11.08V12a10 10 0 11-5.93-9.14"></path>
+        <polyline points="22 4 12 14.01 9 11.01"></polyline>
+      </svg>
+    </div>
+  </div>
+
+  <div class="stat-card">
+    <div class="stat-info">
+      <span class="stat-label">Rejected Violations</span>
+      <span class="stat-value" id="stat-rejected-violations">0</span>
+    </div>
+    <div class="stat-icon danger">
+      <svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" stroke-width="2" fill="none">
+        <circle cx="12" cy="12" r="10"></circle>
+        <line x1="15" y1="9" x2="9" y2="15"></line>
+        <line x1="9" y1="9" x2="15" y2="15"></line>
+      </svg>
+    </div>
+  </div>
+</div>
+
+<!-- Analytics Charts Row -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; margin-bottom: 24px;">
+  <!-- Violations by Type -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">Violations by Type</div>
+      <span class="badge badge-secondary">All-Time</span>
+    </div>
+    <div class="card-body" style="height: 240px; position: relative;">
+      <canvas id="chart-violations-type"></canvas>
+    </div>
+  </div>
+
+  <!-- Review Status Breakdown -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">Review Status Distribution</div>
+      <span class="badge badge-secondary">Current Ratio</span>
+    </div>
+    <div class="card-body" style="height: 240px; position: relative;">
+      <canvas id="chart-violations-status"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- Recent Violations Table -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">Recent Infractions Log</div>
+    <a href="{{ url_for('web.violations_view') }}" class="btn btn-secondary btn-sm">View All Violations &rarr;</a>
+  </div>
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>ID</th>
+          <th>Plate Number</th>
+          <th>Violation Type</th>
+          <th>Confidence</th>
+          <th>Timestamp</th>
+          <th>Review Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="recent-violations-body">
+        <tr>
+          <td colspan="7" class="empty-state">Loading recent violations...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Two-Column Bottom Row: Sensor Events & System Health -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px;">
+  <!-- Recent Sensor Events -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">Live Sensor Telemetry</div>
+      <a href="{{ url_for('web.sensors_view') }}" class="btn btn-secondary btn-sm">All Events &rarr;</a>
+    </div>
+    <div class="table-responsive">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Sensor ID</th>
+            <th>Type</th>
+            <th>Value</th>
+            <th>Time</th>
+          </tr>
+        </thead>
+        <tbody id="recent-sensors-body">
+          <tr>
+            <td colspan="4" class="empty-state">Loading sensor stream...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- System Health Card -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">System & Node Health</div>
+      <span class="badge badge-approved" id="dashboard-health-badge">Online</span>
+    </div>
+    <div class="card-body">
+      <div style="display: flex; flex-direction: column; gap: 14px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+          <span style="color: var(--text-muted); font-size: 13px;">Flask Web Engine</span>
+          <span class="badge badge-approved" id="health-flask-status">Running (200 OK)</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+          <span style="color: var(--text-muted); font-size: 13px;">SQLite3 Database</span>
+          <span class="badge badge-approved" id="health-db-status">Connected</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid var(--border-color); padding-bottom: 10px;">
+          <span style="color: var(--text-muted); font-size: 13px;">Application Phase</span>
+          <span class="badge badge-primary">Phase 3 &bull; Dashboard</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; align-items: center;">
+          <span style="color: var(--text-muted); font-size: 13px;">Local Timestamp</span>
+          <span style="font-size: 12.5px; font-weight: 500;" id="health-timestamp">—</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

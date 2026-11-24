@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}Sensor Telemetry{% endblock %}
+{% block page_title %}Sensor Telemetry{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">IoT Sensor Events & Telemetry</h1>
+    <p class="page-description">Audit stream of vehicle presence sensors, traffic light states, and edge controllers.</p>
+  </div>
+  <div>
+    <button class="btn btn-secondary btn-sm" id="btn-refresh-sensors">
+      <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+        <polyline points="23 4 23 10 17 10"></polyline>
+        <polyline points="1 20 1 14 7 14"></polyline>
+        <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"></path>
+      </svg>
+      Refresh Stream
+    </button>
+  </div>
+</div>
+
+<!-- Filter Bar -->
+<div class="filter-bar">
+  <div>
+    <label class="form-label" style="font-size: 11px; text-transform: uppercase;">Filter by Sensor Type</label>
+    <select id="filter-sensor-type" class="form-select">
+      <option value="">All Sensor Types</option>
+      <option value="traffic_light">Traffic Light</option>
+      <option value="ir_vehicle">IR Vehicle Sensor</option>
+      <option value="speed_sensor">Speed Sensor</option>
+      <option value="barrier">Automatic Barrier</option>
+      <option value="system">System Event</option>
+    </select>
+  </div>
+  <div style="font-size: 13px; color: var(--text-muted); align-self: center;" id="sensors-count-label">
+    Showing all sensor telemetry events
+  </div>
+</div>
+
+<!-- Sensor Events Table Card -->
+<div class="card">
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Event ID</th>
+          <th>Sensor ID</th>
+          <th>Sensor Type</th>
+          <th>Event Value</th>
+          <th>Source</th>
+          <th>Received Time</th>
+          <th>Payload Data</th>
+        </tr>
+      </thead>
+      <tbody id="sensors-table-body">
+        <tr>
+          <td colspan="7" class="empty-state">Loading sensor telemetry...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/sensors.js') }}"></script>
+{% endblock %}

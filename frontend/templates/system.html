@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+
+{% block title %}System Infrastructure & Health{% endblock %}
+{% block page_title %}System Health & Infrastructure{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Edge Node Diagnostics</h1>
+    <p class="page-description">Real-time health verification for local Flask server, SQLite persistence, and API latency.</p>
+  </div>
+  <div>
+    <button class="btn btn-primary btn-sm" id="btn-ping-health">
+      <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+        <path d="M22 12h-4l-3 9L9 3l-3 9H2"></path>
+      </svg>
+      Run Health Diagnostics
+    </button>
+  </div>
+</div>
+
+<!-- Diagnostics Grid -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 20px; margin-bottom: 24px;">
+  <!-- Application Core Status -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">Backend Application Server</div>
+      <span class="badge badge-approved" id="sys-app-badge">Healthy</span>
+    </div>
+    <div class="card-body">
+      <div style="display: flex; flex-direction: column; gap: 12px; font-size: 13.5px;">
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+          <span style="color: var(--text-muted);">Application Title</span>
+          <strong id="sys-app-name">Smart Traffic Violation Detection</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+          <span style="color: var(--text-muted);">Current Phase</span>
+          <span class="badge badge-primary" id="sys-phase">Phase 3 &bull; Admin Dashboard</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+          <span style="color: var(--text-muted);">Runtime Environment</span>
+          <code id="sys-env">development</code>
+        </div>
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+          <span style="color: var(--text-muted);">HTTP API Latency</span>
+          <span id="sys-latency" style="font-weight: 600; color: var(--success);">-- ms</span>
+        </div>
+        <div style="display: flex; justify-content: space-between;">
+          <span style="color: var(--text-muted);">Server Timestamp</span>
+          <span id="sys-timestamp" style="font-size: 12.5px;">—</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Database Subsystem -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">SQLite Database Engine</div>
+      <span class="badge badge-approved" id="sys-db-badge">Connected</span>
+    </div>
+    <div class="card-body">
+      <div style="display: flex; flex-direction: column; gap: 12px; font-size: 13.5px;">
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+          <span style="color: var(--text-muted);">Database Engine</span>
+          <strong>SQLite3 (Built-in)</strong>
+        </div>
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+          <span style="color: var(--text-muted);">Connection Status</span>
+          <span id="sys-db-msg" style="font-weight: 600; color: var(--success);">Connected & Verified</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+          <span style="color: var(--text-muted);">Foreign Keys Pragma</span>
+          <span class="badge badge-approved">Enforced (ON)</span>
+        </div>
+        <div style="display: flex; justify-content: space-between; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+          <span style="color: var(--text-muted);">Isolation Mode</span>
+          <span>Per-Request Transaction</span>
+        </div>
+        <div style="display: flex; justify-content: space-between;">
+          <span style="color: var(--text-muted);">Data Path</span>
+          <code style="font-size: 12px;">database/traffic_system.db</code>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Aggregated Record Metrics -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">Database Records Distribution</div>
+  </div>
+  <div class="card-body">
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px;">
+      <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 16px; text-align: center;">
+        <div style="font-size: 12px; color: var(--text-muted); text-transform: uppercase;">Registered Vehicles</div>
+        <div style="font-size: 24px; font-weight: 700; color: var(--primary); margin-top: 4px;" id="sys-count-vehicles">0</div>
+      </div>
+      <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 16px; text-align: center;">
+        <div style="font-size: 12px; color: var(--text-muted); text-transform: uppercase;">Total Violations</div>
+        <div style="font-size: 24px; font-weight: 700; color: #dc2626; margin-top: 4px;" id="sys-count-violations">0</div>
+      </div>
+      <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 16px; text-align: center;">
+        <div style="font-size: 12px; color: var(--text-muted); text-transform: uppercase;">Sensor Telemetry Events</div>
+        <div style="font-size: 24px; font-weight: 700; color: var(--info); margin-top: 4px;" id="sys-count-sensors">0</div>
+      </div>
+      <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-sm); padding: 16px; text-align: center;">
+        <div style="font-size: 12px; color: var(--text-muted); text-transform: uppercase;">Evidence Snapshots</div>
+        <div style="font-size: 24px; font-weight: 700; color: var(--success); margin-top: 4px;" id="sys-count-evidence">0</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/system.js') }}"></script>
+{% endblock %}

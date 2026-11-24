@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+
+{% block title %}Evidence Records{% endblock %}
+{% block page_title %}Violation Evidence{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 class="page-title">Evidence & Visual Snapshots</h1>
+    <p class="page-description">Review cryptographic and photographic evidence captured during detected traffic infractions.</p>
+  </div>
+  <div>
+    <button class="btn btn-secondary btn-sm" id="btn-refresh-evidence">
+      <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
+        <polyline points="23 4 23 10 17 10"></polyline>
+        <polyline points="1 20 1 14 7 14"></polyline>
+        <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15"></path>
+      </svg>
+      Refresh Records
+    </button>
+  </div>
+</div>
+
+<!-- Evidence Table Card -->
+<div class="card">
+  <div class="card-header">
+    <div class="card-title">Registered Evidence Vault</div>
+    <span class="badge badge-secondary" id="evidence-count-badge">0 Records</span>
+  </div>
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Evidence ID</th>
+          <th>Violation ID</th>
+          <th>Media Type</th>
+          <th>File Path Reference</th>
+          <th>Captured Time</th>
+          <th>Preview</th>
+        </tr>
+      </thead>
+      <tbody id="evidence-table-body">
+        <tr>
+          <td colspan="6" class="empty-state">Loading evidence records...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Evidence Preview Modal -->
+<div class="modal-backdrop" id="modal-evidence-preview">
+  <div class="modal-dialog" style="max-width: 580px;">
+    <div class="modal-header">
+      <div class="modal-title" id="evidence-preview-title">Evidence Inspection</div>
+      <button class="modal-close" onclick="closeModal('modal-evidence-preview')">&times;</button>
+    </div>
+    <div class="modal-body" id="evidence-preview-body" style="text-align: center;">
+      <!-- Populated via JS -->
+    </div>
+    <div class="modal-footer">
+      <button type="button" class="btn btn-secondary" onclick="closeModal('modal-evidence-preview')">Close</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/evidence.js') }}"></script>
+{% endblock %}
