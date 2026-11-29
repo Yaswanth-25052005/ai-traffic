@@ -12,6 +12,7 @@ from backend.routes.evidence_routes import evidence_bp
 from backend.routes.dashboard_routes import dashboard_api_bp, web_bp
 from backend.routes.ai_routes import ai_bp
 from backend.routes.anpr_routes import anpr_bp
+from backend.routes.iot_routes import iot_bp
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +27,8 @@ api_bp.register_blueprint(evidence_bp, url_prefix="/evidence")
 api_bp.register_blueprint(dashboard_api_bp, url_prefix="/dashboard")
 api_bp.register_blueprint(ai_bp, url_prefix="/ai")
 api_bp.register_blueprint(anpr_bp, url_prefix="/anpr")
+api_bp.register_blueprint(iot_bp, url_prefix="/iot")
+
 
 
 @api_bp.errorhandler(ServiceError)

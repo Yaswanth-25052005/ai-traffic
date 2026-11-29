@@ -19,6 +19,35 @@ from database.db import get_db
 logger = logging.getLogger(__name__)
 
 
+def parse_to_utc_datetime(ts: str | datetime | None) -> datetime | None:
+    """
+    Parse any timestamp (ISO string, trailing Z, naive, or timezone-aware datetime)
+    into a timezone-aware UTC datetime object.
+    """
+    if ts is None:
+        return None
+    if isinstance(ts, datetime):
+        if ts.tzinfo is None:
+            return ts.replace(tzinfo=timezone.utc)
+        return ts.astimezone(timezone.utc)
+    try:
+        s = str(ts).strip()
+        if s.endswith("Z") or s.endswith("z"):
+            s = s[:-1] + "+00:00"
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M:%S.%f"):
+            try:
+                dt = datetime.strptime(str(ts).strip(), fmt)
+                return dt.replace(tzinfo=timezone.utc)
+            except Exception:
+                pass
+        return None
+
+
 class RedLightDetector:
     """
     Monitors tracked vehicle trajectories against a virtual stop line.
@@ -158,33 +187,53 @@ class RedLightDetector:
             }
 
         try:
-            # Determine reference crossing timestamp (cross_dt)
-            if crossing_timestamp is not None:
-                if isinstance(crossing_timestamp, datetime):
-                    cross_dt = crossing_timestamp
-                else:
-                    cross_dt = datetime.fromisoformat(str(crossing_timestamp).replace("Z", "+00:00"))
-                if cross_dt.tzinfo is None:
-                    cross_dt = cross_dt.replace(tzinfo=timezone.utc)
-            else:
-                cross_dt = datetime.now(timezone.utc)
-
+            # Determine reference crossing timestamp (cross_dt) as UTC aware datetime
+            cross_dt = parse_to_utc_datetime(crossing_timestamp) or datetime.now(timezone.utc)
             cross_iso = cross_dt.isoformat()
 
             db = get_db(db_path)
             cursor = db.cursor()
+
+            # Retrieve recent traffic light events to evaluate with normalized UTC datetimes in Python
             cursor.execute(
                 """
-                SELECT event_value, received_at, source
+                SELECT event_value, received_at, device_timestamp, source
                 FROM sensor_events
-                WHERE sensor_type = 'traffic_light' AND received_at <= ?
-                ORDER BY received_at DESC, id DESC
-                LIMIT 1;
-                """,
-                (cross_iso,),
+                WHERE sensor_type = 'traffic_light'
+                ORDER BY id DESC
+                LIMIT 20;
+                """
             )
-            row = cursor.fetchone()
-            if not row:
+            rows = cursor.fetchall()
+
+            # Find the most recent event where event_dt <= cross_dt (exact UTC comparison)
+            best_row = None
+            best_event_dt = None
+            for row in rows:
+                event_ts_str = row["device_timestamp"] or row["received_at"]
+                ev_dt = parse_to_utc_datetime(event_ts_str)
+                if ev_dt is not None and ev_dt <= cross_dt:
+                    best_row = row
+                    best_event_dt = ev_dt
+                    break
+
+            # Fallback to lexical SQL if not found in top 20
+            if not best_row:
+                cursor.execute(
+                    """
+                    SELECT event_value, received_at, device_timestamp, source
+                    FROM sensor_events
+                    WHERE sensor_type = 'traffic_light' AND COALESCE(device_timestamp, received_at) <= ?
+                    ORDER BY COALESCE(device_timestamp, received_at) DESC, id DESC
+                    LIMIT 1;
+                    """,
+                    (cross_iso,),
+                )
+                best_row = cursor.fetchone()
+                if best_row:
+                    best_event_dt = parse_to_utc_datetime(best_row["device_timestamp"] or best_row["received_at"])
+
+            if not best_row:
                 return {
                     "state": "UNKNOWN",
                     "is_active_red": False,
@@ -194,18 +243,14 @@ class RedLightDetector:
                     "raw_value": None,
                 }
 
-            raw_val = (row["event_value"] or "").strip().upper()
-            source = row["source"] or "simulation"
-            received_at_str = row["received_at"]
+            raw_val = (best_row["event_value"] or "").strip().upper()
+            source = best_row["source"] or "simulation"
+            event_ts_str = best_row["device_timestamp"] or best_row["received_at"]
 
-            # Parse received timestamp and compute age relative to crossing timestamp
-            try:
-                rec_dt = datetime.fromisoformat(received_at_str.replace("Z", "+00:00"))
-                if rec_dt.tzinfo is None:
-                    rec_dt = rec_dt.replace(tzinfo=timezone.utc)
-                age_seconds = (cross_dt - rec_dt).total_seconds()
-            except Exception as dt_err:
-                logger.warning("Failed to parse sensor event timestamp '%s': %s", received_at_str, dt_err)
+            # Compute age relative to crossing timestamp using exact UTC timestamps
+            if best_event_dt is not None:
+                age_seconds = (cross_dt - best_event_dt).total_seconds()
+            else:
                 age_seconds = 0.0
 
             # Reject future signal records relative to crossing timestamp
@@ -213,7 +258,7 @@ class RedLightDetector:
                 return {
                     "state": "UNKNOWN",
                     "is_active_red": False,
-                    "received_at": received_at_str,
+                    "received_at": event_ts_str,
                     "age_seconds": round(age_seconds, 2),
                     "source": source,
                     "raw_value": raw_val,
@@ -224,7 +269,7 @@ class RedLightDetector:
                 return {
                     "state": "STALE",
                     "is_active_red": False,
-                    "received_at": received_at_str,
+                    "received_at": event_ts_str,
                     "age_seconds": round(age_seconds, 2),
                     "source": source,
                     "raw_value": raw_val,
@@ -236,7 +281,7 @@ class RedLightDetector:
             return {
                 "state": normalized_state,
                 "is_active_red": is_active_red,
-                "received_at": received_at_str,
+                "received_at": event_ts_str,
                 "age_seconds": round(age_seconds, 2),
                 "source": source,
                 "raw_value": raw_val,

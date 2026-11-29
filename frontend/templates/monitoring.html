@@ -21,6 +21,24 @@
   </div>
 </div>
 
+<!-- Phase 8: Integrated Subsystem Health Bar -->
+<div class="card" style="margin-bottom: 20px; background: #0f172a; border: 1px solid #1e293b; color: #f8fafc;">
+  <div class="card-body" style="padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <span style="display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #10b981;"></span>
+      <strong style="font-size: 13px; letter-spacing: 0.5px;">SYSTEM INTEGRATION HEALTH</strong>
+      <span class="badge" style="background: #1e293b; color: #94a3b8; font-size: 10px; border: 1px solid #334155;">PHASE 8</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 11.5px;">
+      <div><span style="color: #94a3b8;">Database:</span> <span class="badge badge-approved" id="sysbar-db-badge">CONNECTED</span></div>
+      <div><span style="color: #94a3b8;">AI Pipeline:</span> <span class="badge badge-secondary" id="sysbar-ai-badge">STOPPED</span></div>
+      <div><span style="color: #94a3b8;">MQTT Broker:</span> <span class="badge" id="sysbar-mqtt-badge" style="background: #334155; color: #cbd5e1;">STANDBY</span></div>
+      <div><span style="color: #94a3b8;">ESP32 Simulator:</span> <span class="badge badge-secondary" id="sysbar-sim-badge">STOPPED</span></div>
+      <div><span style="color: #94a3b8;">Hardware Automation:</span> <span class="badge badge-approved" id="sysbar-auto-badge">ACTIVE (5s COOLDOWN)</span></div>
+    </div>
+  </div>
+</div>
+
 <!-- Monitoring Top Metric Cards (4 Cards) -->
 <div class="stats-grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
   <!-- 1. Camera Connection Status -->
@@ -106,12 +124,18 @@
           <select id="ai-source-type" class="form-select" style="min-width: 170px;">
             <option value="sample" selected>Sample Video File</option>
             <option value="webcam">Laptop Webcam</option>
+            <option value="stream">ESP32-CAM Live Stream</option>
           </select>
         </div>
 
         <div id="ai-video-path-group">
           <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">VIDEO PATH</label>
           <input type="text" id="ai-video-path" class="form-control" value="sample_videos/traffic_sample.mp4" style="min-width: 250px;" placeholder="Relative video file path">
+        </div>
+
+        <div id="ai-stream-url-group" style="display: none;">
+          <label style="font-size: 11px; font-weight: 600; color: var(--text-muted); display: block; margin-bottom: 4px;">STREAM URL</label>
+          <input type="text" id="ai-stream-url" class="form-control" value="http://192.168.29.89:81/stream" style="min-width: 260px;" placeholder="http://<ESP32-CAM-IP>:81/stream">
         </div>
 
         <div id="ai-webcam-index-group" style="display: none;">
@@ -526,6 +550,177 @@
       <tbody id="monitoring-violations-table-body">
         <tr>
           <td colspan="9" class="empty-state">No violations detected in this session yet.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Phase 7: IoT & Edge Hardware Controller (MQTT) -->
+<div style="display: grid; grid-template-columns: 1.2fr 1fr; gap: 20px; margin-bottom: 24px;">
+  <!-- Card 1: Local MQTT Broker & ESP32 Edge Telemetry -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header" style="background-color: #0f172a; color: #ffffff; border-bottom: 1px solid #1e293b;">
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <span id="mqtt-broker-dot" style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #64748b;"></span>
+        <strong style="font-size: 13.5px; letter-spacing: 0.5px;">LOCAL MQTT BROKER &bull; TELEMETRY</strong>
+      </div>
+      <span class="badge" id="mqtt-broker-pill" style="background: #1e293b; color: #94a3b8; border: 1px solid #334155;">STANDBY</span>
+    </div>
+    <div class="card-body" style="padding: 18px;">
+      <!-- Connection & Device Status Bar -->
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+        <div style="background: var(--bg-hover, #f8fafc); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <span style="font-size: 11px; color: var(--text-muted); display: block;">Broker Host &amp; Port</span>
+          <strong id="mqtt-broker-host" style="font-size: 14px; color: #0284c7;">127.0.0.1:1883</strong>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;" id="mqtt-last-conn-time">Not connected</div>
+        </div>
+        <div style="background: var(--bg-hover, #f8fafc); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <span style="font-size: 11px; color: var(--text-muted); display: block;">ESP32 Device Status</span>
+          <div style="display: flex; align-items: center; gap: 6px; margin-top: 2px;">
+            <span class="badge badge-secondary" id="mqtt-esp32-badge">OFFLINE</span>
+            <strong id="mqtt-esp32-dev-id" style="font-size: 13px;">ESP32_TRAFFIC_01</strong>
+          </div>
+          <div style="font-size: 11px; color: var(--text-muted); margin-top: 2px;" id="mqtt-esp32-telemetry-meta">Uptime: 0s &bull; Heap: -- KB</div>
+        </div>
+      </div>
+
+      <!-- Dual IR Beam Sensors & Speed Estimation -->
+      <div style="background: #0f172a; color: #f8fafc; border-radius: 8px; padding: 14px; margin-bottom: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #334155; padding-bottom: 6px;">
+          <strong style="font-size: 12px; letter-spacing: 0.5px; color: #94a3b8;">DUAL IR BEAM SENSORS &bull; SPEED ESTIMATOR</strong>
+          <span class="badge" style="background: #f59e0b; color: #000000; font-size: 10px;">Simulated Sensors</span>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1.2fr; gap: 10px; text-align: center;">
+          <div style="background: #1e293b; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155;">
+            <div style="font-size: 10.5px; color: #94a3b8;">IR1 (Entry Beam)</div>
+            <div id="ir1-beam-state" style="font-size: 15px; font-weight: 800; color: #64748b; margin-top: 4px;">CLEAR</div>
+          </div>
+          <div style="background: #1e293b; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155;">
+            <div style="font-size: 10.5px; color: #94a3b8;">IR2 (Exit Beam)</div>
+            <div id="ir2-beam-state" style="font-size: 15px; font-weight: 800; color: #64748b; margin-top: 4px;">CLEAR</div>
+          </div>
+          <div style="background: #1e293b; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155;">
+            <div style="font-size: 10.5px; color: #94a3b8;">Estimated Speed</div>
+            <div id="ir-speed-val" style="font-size: 17px; font-weight: 800; color: #38bdf8; margin-top: 2px;">-- km/h</div>
+            <div style="font-size: 9.5px; color: #94a3b8;" id="ir-distance-meta">Separation: 5.0m</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulator Process Controller -->
+      <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-hover, #f8fafc); padding: 10px 14px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+        <div>
+          <strong style="font-size: 12.5px; display: block;">ESP32 Hardware Simulator</strong>
+          <span style="font-size: 11px; color: var(--text-muted);" id="sim-status-label">Status: Stopped &bull; PID: --</span>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button id="btn-start-simulator" class="btn btn-primary btn-sm" style="padding: 4px 10px; font-size: 12px;">Start Simulator</button>
+          <button id="btn-stop-simulator" class="btn btn-secondary btn-sm" style="padding: 4px 10px; font-size: 12px;" disabled>Stop</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Card 2: Edge Actuator & Hardware Controller -->
+  <div class="card" style="margin-bottom: 0;">
+    <div class="card-header">
+      <div class="card-title">Hardware Command Dispatcher</div>
+      <span class="badge badge-danger">Phase 7</span>
+    </div>
+    <div class="card-body" style="padding: 18px;">
+      <!-- Traffic Light Controls -->
+      <div style="margin-bottom: 16px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
+          <label style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">Traffic Light Signal Control</label>
+          <span class="badge" id="traffic-light-source-pill" style="font-size: 10px; background: #eff6ff; color: #2563eb;">Live Telemetry</span>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button id="btn-tl-red" class="btn btn-sm" style="flex: 1; background: #fee2e2; color: #b91c1c; border: 1px solid #f87171; font-weight: 700;">RED</button>
+          <button id="btn-tl-yellow" class="btn btn-sm" style="flex: 1; background: #fef3c7; color: #b45309; border: 1px solid #fbbf24; font-weight: 700;">YELLOW</button>
+          <button id="btn-tl-green" class="btn btn-sm" style="flex: 1; background: #dcfce7; color: #15803d; border: 1px solid #4ade80; font-weight: 700;">GREEN</button>
+        </div>
+      </div>
+
+      <!-- Servo Barrier & LED Actuators -->
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px;">
+        <!-- Barrier -->
+        <div style="background: var(--bg-hover, #f8fafc); padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
+            <span style="font-size: 11px; font-weight: 600; color: var(--text-muted);">SERVO BARRIER</span>
+            <span class="badge badge-secondary" id="barrier-state-pill" style="font-size: 10px;">CLOSED</span>
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button id="btn-barrier-open" class="btn btn-outline-primary btn-sm" style="flex: 1; padding: 3px 6px; font-size: 11px;">OPEN</button>
+            <button id="btn-barrier-close" class="btn btn-outline-secondary btn-sm" style="flex: 1; padding: 3px 6px; font-size: 11px;">CLOSE</button>
+          </div>
+        </div>
+
+        <!-- LEDs -->
+        <div style="background: var(--bg-hover, #f8fafc); padding: 10px 12px; border-radius: 6px; border: 1px solid var(--border-color, #e2e8f0);">
+          <div style="font-size: 11px; font-weight: 600; color: var(--text-muted); margin-bottom: 6px;">LED INDICATORS</div>
+          <div style="display: flex; gap: 4px;">
+            <button id="btn-led-red" class="btn btn-sm" style="flex: 1; padding: 3px 4px; font-size: 10.5px; background: #fee2e2; color: #dc2626; border: 1px solid #fca5a5;">RED</button>
+            <button id="btn-led-yellow" class="btn btn-sm" style="flex: 1; padding: 3px 4px; font-size: 10.5px; background: #fef3c7; color: #d97706; border: 1px solid #fcd34d;">YEL</button>
+            <button id="btn-led-green" class="btn btn-sm" style="flex: 1; padding: 3px 4px; font-size: 10.5px; background: #dcfce7; color: #16a34a; border: 1px solid #86efac;">GRN</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- LCD Alphanumeric Display Dispatcher -->
+      <div>
+        <label style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; display: block; margin-bottom: 6px;">Edge LCD Display (16x2 Screen)</label>
+        <!-- LCD Display Simulation Screen -->
+        <div style="background: #022c22; color: #34d399; font-family: 'Consolas', 'Courier New', monospace; padding: 8px 12px; border-radius: 5px; border: 2px solid #064e3b; margin-bottom: 8px; font-size: 13px; font-weight: 700; letter-spacing: 1px; min-height: 38px; display: flex; align-items: center;" id="lcd-display-preview">
+          &gt; SYSTEM READY
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px;">
+          <button class="btn btn-secondary btn-sm lcd-preset-btn" data-msg="SYSTEM READY" style="padding: 2px 6px; font-size: 10px;">SYSTEM READY</button>
+          <button class="btn btn-secondary btn-sm lcd-preset-btn" data-msg="VEHICLE DETECTED" style="padding: 2px 6px; font-size: 10px;">VEHICLE DETECTED</button>
+          <button class="btn btn-secondary btn-sm lcd-preset-btn" data-msg="VIOLATION DETECTED" style="padding: 2px 6px; font-size: 10px;">VIOLATION DETECTED</button>
+          <button class="btn btn-secondary btn-sm lcd-preset-btn" data-msg="PLEASE WAIT" style="padding: 2px 6px; font-size: 10px;">PLEASE WAIT</button>
+          <button class="btn btn-secondary btn-sm lcd-preset-btn" data-msg="SAFE TO GO" style="padding: 2px 6px; font-size: 10px;">SAFE TO GO</button>
+        </div>
+        <div style="display: flex; gap: 6px;">
+          <input type="text" id="custom-lcd-input" class="form-control form-control-sm" placeholder="Custom LCD message (max 80 chars)..." maxlength="80">
+          <button id="btn-send-custom-lcd" class="btn btn-primary btn-sm" style="padding: 4px 10px; font-size: 11.5px; white-space: nowrap;">Send LCD</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Recent Hardware Commands & Acknowledgements Table -->
+<div class="card" style="margin-bottom: 24px;">
+  <div class="card-header">
+    <div class="card-title">Dispatched Hardware Commands &amp; Edge Acknowledgements</div>
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <select id="commands-filter-type" class="form-control form-control-sm" style="padding: 2px 8px; font-size: 11px; width: auto; height: 26px;">
+        <option value="">All Types</option>
+        <option value="barrier">Barrier Only</option>
+        <option value="traffic_light">Traffic Light</option>
+        <option value="led">LEDs</option>
+        <option value="lcd">LCD Display</option>
+      </select>
+      <span class="badge badge-secondary" id="commands-history-count-badge">0 Commands</span>
+    </div>
+  </div>
+  <div class="table-responsive">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Command ID</th>
+          <th>Target Device</th>
+          <th>Type</th>
+          <th>Payload / Action</th>
+          <th>Status</th>
+          <th>Issued At</th>
+          <th>Acknowledged At</th>
+        </tr>
+      </thead>
+      <tbody id="monitoring-commands-table-body">
+        <tr>
+          <td colspan="7" class="empty-state">No hardware commands dispatched in this session yet.</td>
         </tr>
       </tbody>
     </table>

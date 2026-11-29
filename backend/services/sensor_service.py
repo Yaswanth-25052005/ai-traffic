@@ -77,6 +77,12 @@ def create_sensor_event(data: dict) -> dict:
     else:
         received_at = datetime.now(timezone.utc).isoformat()
 
+    device_timestamp = data.get("device_timestamp") or data.get("timestamp")
+    if device_timestamp and isinstance(device_timestamp, str):
+        device_timestamp = device_timestamp.strip()
+    else:
+        device_timestamp = None
+
     raw_payload = data.get("raw_payload")
     if raw_payload is not None:
         if isinstance(raw_payload, (dict, list)):
@@ -88,10 +94,10 @@ def create_sensor_event(data: dict) -> dict:
         cursor = db.cursor()
         cursor.execute(
             """
-            INSERT INTO sensor_events (sensor_id, sensor_type, event_value, source, received_at, raw_payload)
-            VALUES (?, ?, ?, ?, ?, ?);
+            INSERT INTO sensor_events (sensor_id, sensor_type, event_value, source, received_at, device_timestamp, raw_payload)
+            VALUES (?, ?, ?, ?, ?, ?, ?);
             """,
-            (sensor_id, clean_type, event_value, source, received_at, raw_payload),
+            (sensor_id, clean_type, event_value, source, received_at, device_timestamp, raw_payload),
         )
         new_id = cursor.lastrowid
 

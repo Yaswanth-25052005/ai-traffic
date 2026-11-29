@@ -114,6 +114,14 @@ def init_db(app: Flask | None = None, db_path: Path | str | None = None) -> None
                     cursor.execute("ALTER TABLE violations ADD COLUMN tracking_id INTEGER;")
                     logger.info("Migrated violations table: added tracking_id column")
 
+            cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='sensor_events';")
+            if cursor.fetchone():
+                cursor.execute("PRAGMA table_info(sensor_events);")
+                sensor_cols = [row[1] for row in cursor.fetchall()]
+                if "device_timestamp" not in sensor_cols:
+                    cursor.execute("ALTER TABLE sensor_events ADD COLUMN device_timestamp DATETIME;")
+                    logger.info("Migrated sensor_events table: added device_timestamp column")
+
             conn.executescript(schema_sql)
         logger.info("Database initialized successfully at %s", target_path)
     finally:
@@ -138,7 +146,7 @@ def check_db_health(db_path: Path | str | None = None) -> tuple[bool, str]:
         # Check required tables exist
         cursor.execute("SELECT name FROM sqlite_master WHERE type='table';")
         tables = {row[0] for row in cursor.fetchall()}
-        required = {"vehicles", "violations", "sensor_events", "evidence"}
+        required = {"vehicles", "violations", "sensor_events", "evidence", "hardware_commands", "mqtt_devices"}
         missing = required - tables
         if missing:
             return False, f"Missing required tables: {', '.join(missing)}"

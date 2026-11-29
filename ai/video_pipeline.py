@@ -40,6 +40,7 @@ class VideoPipeline:
         self.video_source: VideoSource | None = None
         self.anpr: Any | None = None
         self.violation_manager: Any | None = None
+        self.automation_controller: Any | None = None
 
         # State management
         self.state: str = "stopped"  # 'stopped', 'starting', 'running', 'error'
@@ -49,6 +50,7 @@ class VideoPipeline:
 
         # Latest frame (JPEG encoded bytes)
         self._latest_jpeg: bytes | None = None
+        self._frame_id: int = 0
         self._frame_condition = threading.Condition(self._lock)
 
         # Performance and counts telemetry
@@ -91,6 +93,14 @@ class VideoPipeline:
                     status["violations"] = {"available": False}
             else:
                 status["violations"] = {"available": False}
+
+            if self.automation_controller:
+                try:
+                    status["automation"] = self.automation_controller.get_status()
+                except Exception:
+                    status["automation"] = {"available": False}
+            else:
+                status["automation"] = {"available": False}
 
             return status
 
@@ -168,20 +178,53 @@ class VideoPipeline:
             else:
                 self.violation_manager = None
 
+            # Initialize Hardware Automation Controller (Phase 8)
+            if getattr(cfg, "HARDWARE_AUTOMATION_ENABLED", True):
+                try:
+                    from iot.automation_controller import get_automation_controller
+                    from iot.mqtt_service import get_mqtt_service
+                    mqtt_svc = get_mqtt_service()
+                    self.automation_controller = get_automation_controller(
+                        command_controller=mqtt_svc.command_controller,
+                        mqtt_service=mqtt_svc,
+                        db_path=getattr(cfg, "DATABASE_PATH", None),
+                    )
+                    logger.info("Hardware Automation Controller attached successfully.")
+                except Exception as auto_exc:
+                    logger.warning("Hardware Automation Controller could not be attached: %s", auto_exc)
+                    self.automation_controller = None
+            else:
+                self.automation_controller = None
+
             # Open video source
+            if source_type == "stream":
+                if not video_path:
+                    raise ValueError("Stream URL must be provided for stream source type")
+                resolved_video_path = str(video_path)
+            elif source_type == "sample":
+                resolved_video_path = video_path or cfg.SAMPLE_VIDEO_PATH
+            else:
+                resolved_video_path = None
+
             self.video_source = VideoSource(
                 source_type=source_type,
-                video_path=video_path or cfg.SAMPLE_VIDEO_PATH,
+                video_path=resolved_video_path,
                 webcam_index=webcam_index,
                 loop=True,
             )
             self.video_source.open()
 
-            self.source_name = (
-                f"Webcam #{webcam_index}"
-                if source_type == "webcam"
-                else Path(self.video_source.video_path).name
-            )
+            if source_type == "webcam":
+                self.source_name = f"Webcam #{webcam_index}"
+            elif source_type == "stream":
+                from urllib.parse import urlparse
+                try:
+                    host = urlparse(str(resolved_video_path)).hostname
+                    self.source_name = f"ESP32-CAM ({host})" if host else "ESP32-CAM"
+                except Exception:
+                    self.source_name = "ESP32-CAM"
+            else:
+                self.source_name = Path(self.video_source.video_path).name
 
         except Exception as exc:
             with self._lock:
@@ -225,6 +268,12 @@ class VideoPipeline:
             except Exception:
                 pass
 
+        if self.automation_controller:
+            try:
+                self.automation_controller.reset()
+            except Exception:
+                pass
+
         with self._lock:
             if self.video_source:
                 self.video_source.release()
@@ -238,9 +287,15 @@ class VideoPipeline:
     def _processing_loop(self) -> None:
         """Core inference and annotation loop running on dedicated worker thread."""
         logger.info("Inference loop commenced.")
+        from config.config import get_config
+        cfg = get_config()
+        max_processing_dim = getattr(cfg, "AI_MAX_PROCESSING_DIMENSION", 1280)
+
         prev_time = time.time()
         fps = 0.0
         frame_idx = 0
+        last_signal_check_time = 0.0
+        cached_sig_state = None
 
         try:
             while not self._stop_event.is_set():
@@ -249,12 +304,26 @@ class VideoPipeline:
 
                 ret, frame = self.video_source.read()
                 if not ret or frame is None:
-                    time.sleep(0.01)
+                    if self.source_type == "stream":
+                        logger.warning("Stream frame read failed. Retrying in 0.1s...")
+                        time.sleep(0.1)
+                    else:
+                        time.sleep(0.01)
                     continue
+
+                # Phase 9: Aspect-ratio preserving downscaling for high-resolution frames (e.g. 4K)
+                if max_processing_dim > 0:
+                    fh, fw = frame.shape[:2]
+                    max_dim = max(fh, fw)
+                    if max_dim > max_processing_dim:
+                        scale = max_processing_dim / float(max_dim)
+                        new_w = int(fw * scale)
+                        new_h = int(fh * scale)
+                        frame = cv2.resize(frame, (new_w, new_h), interpolation=cv2.INTER_AREA)
 
                 # Immediately record frame capture timestamp and sync flags
                 frame_timestamp = datetime.now(timezone.utc).isoformat()
-                is_live_stream = (self.source_type == "webcam")
+                is_live_stream = (self.source_type in ("webcam", "stream"))
                 has_aligned_timeline = (self.source_type == "webcam")
 
                 frame_idx += 1
@@ -277,9 +346,10 @@ class VideoPipeline:
                         logger.debug("ANPR processing error on frame %d: %s", frame_idx, anpr_err)
 
                 # 1.6 Run Violation detection pipeline (Phase 6)
+                new_violations = []
                 if self.violation_manager:
                     try:
-                        self.violation_manager.process_frame(
+                        new_violations = self.violation_manager.process_frame(
                             frame=frame,
                             detections=detections,
                             frame_idx=frame_idx,
@@ -290,6 +360,17 @@ class VideoPipeline:
                         )
                     except Exception as viol_err:
                         logger.debug("Violation processing error on frame %d: %s", frame_idx, viol_err)
+
+                # 1.7 Run Hardware Automation rules (Phase 8)
+                if self.automation_controller:
+                    try:
+                        if new_violations:
+                            for viol in new_violations:
+                                self.automation_controller.on_violation(viol)
+                        elif detections:
+                            self.automation_controller.on_vehicle_detections(detections)
+                    except Exception as auto_err:
+                        logger.debug("Hardware automation dispatch error: %s", auto_err)
 
                 # 2. Update line counting
                 if self.counter:
@@ -306,12 +387,16 @@ class VideoPipeline:
                 if self.violation_manager:
                     h, w = frame.shape[:2]
                     abs_stop_line = self.violation_manager.red_light_detector.get_stop_line_pixels(w, h)
-                    sig_info = self.violation_manager.red_light_detector.get_traffic_signal_state(
-                        crossing_timestamp=frame_timestamp,
-                        is_live_stream=is_live_stream,
-                        has_aligned_timeline=has_aligned_timeline,
-                    )
-                    sig_state = sig_info.get("state")
+                    # Cache signal query for 0.5s to reduce SQLite polling overhead
+                    if (curr_time - last_signal_check_time) >= 0.5 or cached_sig_state is None:
+                        sig_info = self.violation_manager.red_light_detector.get_traffic_signal_state(
+                            crossing_timestamp=frame_timestamp,
+                            is_live_stream=is_live_stream,
+                            has_aligned_timeline=has_aligned_timeline,
+                        )
+                        cached_sig_state = sig_info.get("state")
+                        last_signal_check_time = curr_time
+                    sig_state = cached_sig_state
                     v_counts = {
                         "red_light": self.violation_manager.red_light_count,
                         "no_helmet": self.violation_manager.no_helmet_count,
@@ -335,6 +420,7 @@ class VideoPipeline:
                     jpeg_bytes = jpeg_buf.tobytes()
                     with self._frame_condition:
                         self._latest_jpeg = jpeg_bytes
+                        self._frame_id += 1
                         self.stats.update(current_counts)
                         self.stats["fps"] = round(fps, 1)
                         self.stats["active_tracked"] = len(detections)
@@ -363,23 +449,35 @@ class VideoPipeline:
     def generate_mjpeg_stream(self) -> Generator[bytes, None, None]:
         """
         Generator yielding MJPEG multipart frames for Flask Response.
+        Rate-limited to prevent CPU spinning and thread starvation.
         """
+        from config.config import get_config
+        cfg = get_config()
+        target_fps = max(1, getattr(cfg, "MJPEG_STREAM_TARGET_FPS", 25))
+        min_frame_interval = 1.0 / target_fps
+        last_yielded_id = -1
+
         while not self._stop_event.is_set():
+            frame_data = None
             with self._frame_condition:
                 if self.state != "running":
                     break
-                # Wait until a new frame is produced
-                if self._latest_jpeg is None:
-                    self._frame_condition.wait(timeout=0.2)
-                frame_data = self._latest_jpeg
+                # Wait until a fresh frame arrives or timeout
+                while self._frame_id == last_yielded_id and not self._stop_event.is_set() and self.state == "running":
+                    self._frame_condition.wait(timeout=0.1)
+
+                if self._latest_jpeg is not None and self._frame_id != last_yielded_id:
+                    frame_data = self._latest_jpeg
+                    last_yielded_id = self._frame_id
 
             if frame_data is not None:
                 yield (
                     b"--frame\r\n"
                     b"Content-Type: image/jpeg\r\n\r\n" + frame_data + b"\r\n"
                 )
+                time.sleep(min_frame_interval)
             else:
-                time.sleep(0.05)
+                time.sleep(0.02)
 
 
 # Global singleton pipeline instance

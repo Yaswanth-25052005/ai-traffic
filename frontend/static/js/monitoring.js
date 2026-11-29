@@ -22,6 +22,10 @@ document.addEventListener('DOMContentLoaded', () => {
   // Initialize Phase 6 Violation telemetry and recent infractions
   loadViolationData();
 
+  // Initialize Phase 7 IoT & Edge Hardware Telemetry & Actuator Controls
+  loadIotData();
+  initIotControls();
+
   // Initialize AI Controls & Event Handlers
   initAiControls();
 
@@ -31,6 +35,7 @@ document.addEventListener('DOMContentLoaded', () => {
     checkAiStatus();
     loadAnprData();
     loadViolationData();
+    loadIotData();
   }, 1500);
 
   // Manual refresh button
@@ -39,7 +44,7 @@ document.addEventListener('DOMContentLoaded', () => {
     refreshBtn.addEventListener('click', () => {
       refreshBtn.disabled = true;
       refreshBtn.textContent = 'Refreshing...';
-      Promise.all([loadMonitoringData(), checkAiStatus(), loadAnprData(), loadViolationData()]).finally(() => {
+      Promise.all([loadMonitoringData(), checkAiStatus(), loadAnprData(), loadViolationData(), loadIotData()]).finally(() => {
         refreshBtn.disabled = false;
         refreshBtn.innerHTML = `
           <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none">
@@ -60,6 +65,7 @@ function initAiControls() {
   const sourceTypeSelect = document.getElementById('ai-source-type');
   const videoPathGroup = document.getElementById('ai-video-path-group');
   const webcamIndexGroup = document.getElementById('ai-webcam-index-group');
+  const streamUrlGroup = document.getElementById('ai-stream-url-group');
   const btnStart = document.getElementById('btn-start-detection');
   const btnStop = document.getElementById('btn-stop-detection');
 
@@ -68,10 +74,16 @@ function initAiControls() {
       const val = e.target.value;
       if (val === 'webcam') {
         if (videoPathGroup) videoPathGroup.style.display = 'none';
+        if (streamUrlGroup) streamUrlGroup.style.display = 'none';
         if (webcamIndexGroup) webcamIndexGroup.style.display = 'block';
+      } else if (val === 'stream') {
+        if (videoPathGroup) videoPathGroup.style.display = 'none';
+        if (webcamIndexGroup) webcamIndexGroup.style.display = 'none';
+        if (streamUrlGroup) streamUrlGroup.style.display = 'block';
       } else {
         if (videoPathGroup) videoPathGroup.style.display = 'block';
         if (webcamIndexGroup) webcamIndexGroup.style.display = 'none';
+        if (streamUrlGroup) streamUrlGroup.style.display = 'none';
       }
     });
   }
@@ -92,10 +104,18 @@ async function handleStartDetection() {
   const btnStart = document.getElementById('btn-start-detection');
   const sourceType = document.getElementById('ai-source-type')?.value || 'sample';
   const videoPath = document.getElementById('ai-video-path')?.value.trim();
+  const streamUrl = document.getElementById('ai-stream-url')?.value.trim();
   const webcamIndex = parseInt(document.getElementById('ai-webcam-index')?.value, 10) || 0;
   const confThreshold = parseFloat(document.getElementById('ai-conf-threshold')?.value) || 0.35;
   const countingLine = document.getElementById('ai-counting-line')?.value || 'lower';
   const direction = document.getElementById('ai-direction')?.value || 'both';
+
+  let effectiveVideoPath = null;
+  if (sourceType === 'sample') {
+    effectiveVideoPath = videoPath || null;
+  } else if (sourceType === 'stream') {
+    effectiveVideoPath = streamUrl || 'http://192.168.29.89:81/stream';
+  }
 
   if (btnStart) {
     btnStart.disabled = true;
@@ -104,7 +124,7 @@ async function handleStartDetection() {
 
   const payload = {
     source_type: sourceType,
-    video_path: videoPath || null,
+    video_path: effectiveVideoPath,
     webcam_index: webcamIndex,
     conf_threshold: confThreshold,
     counting_line: countingLine,
@@ -239,6 +259,13 @@ function updateAiUIState(statusData) {
     if (cameraIcon) {
       cameraIcon.className = 'stat-icon success';
     }
+
+    // Phase 8: System Health Bar sync
+    const sysAiBadge = document.getElementById('sysbar-ai-badge');
+    if (sysAiBadge) {
+      sysAiBadge.className = 'badge badge-approved';
+      sysAiBadge.textContent = 'RUNNING';
+    }
   } else {
     if (standbyView) standbyView.style.display = 'block';
     if (activeView) activeView.style.display = 'none';
@@ -261,6 +288,13 @@ function updateAiUIState(statusData) {
     }
     if (cameraIcon) {
       cameraIcon.className = 'stat-icon danger';
+    }
+
+    // Phase 8: System Health Bar sync
+    const sysAiBadge = document.getElementById('sysbar-ai-badge');
+    if (sysAiBadge) {
+      sysAiBadge.className = 'badge badge-secondary';
+      sysAiBadge.textContent = 'STOPPED';
     }
   }
 
@@ -310,24 +344,50 @@ function updateAiUIState(statusData) {
 /**
  * Fetch and update edge sensor events and traffic signal telemetry.
  */
+let latestSignalEvent = null;
+
 async function loadMonitoringData() {
   try {
-    const res = await fetch('/api/sensors/events?limit=20');
-    if (!res.ok) throw new Error('Failed to load sensor telemetry');
-    const json = await res.json();
+    const [eventsRes, signalRes] = await Promise.all([
+      fetch('/api/sensors/events?limit=20'),
+      fetch('/api/sensors/events?sensor_type=traffic_light&limit=1'),
+    ]);
+    if (!eventsRes.ok) throw new Error('Failed to load sensor telemetry');
+    const json = await eventsRes.json();
     const events = json.data || [];
 
-    updateTrafficSignalState(events);
+    latestSignalEvent = null;
+    if (signalRes && signalRes.ok) {
+      const sigJson = await signalRes.json();
+      if (sigJson.data && sigJson.data.length > 0) {
+        latestSignalEvent = sigJson.data[0];
+      }
+    }
+    if (!latestSignalEvent) {
+      latestSignalEvent = events.find((e) => e.sensor_type === 'traffic_light') || null;
+    }
+
+    // Phase 8: Dynamic update of System Health Bar Database badge
+    const sysDbBadge = document.getElementById('sysbar-db-badge');
+    if (sysDbBadge) {
+      sysDbBadge.className = 'badge badge-approved';
+      sysDbBadge.textContent = 'CONNECTED';
+    }
+
+    updateTrafficSignalState(latestSignalEvent);
     updateSensorStatusBreakdown(events);
     updateRecentTelemetryTable(events);
   } catch (err) {
     console.error('Monitoring load error:', err);
+    const sysDbBadge = document.getElementById('sysbar-db-badge');
+    if (sysDbBadge) {
+      sysDbBadge.className = 'badge badge-rejected';
+      sysDbBadge.textContent = 'DISCONNECTED';
+    }
   }
 }
 
-function updateTrafficSignalState(events) {
-  const signalEvent = events.find((e) => e.sensor_type === 'traffic_light');
-
+function updateTrafficSignalState(signalEvent) {
   const textEl = document.getElementById('signal-state-text');
   const sourceEl = document.getElementById('signal-source-badge');
   const redLight = document.getElementById('light-red');
@@ -349,13 +409,36 @@ function updateTrafficSignalState(events) {
   }
 
   if (!signalEvent) {
-    if (textEl) textEl.textContent = 'No Signal Data';
-    if (sourceEl) sourceEl.textContent = 'Awaiting Sensor Telemetry';
+    if (textEl) {
+      textEl.textContent = 'No Signal Data';
+      textEl.style.color = 'var(--text-muted)';
+    }
+    if (sourceEl) {
+      sourceEl.className = 'badge badge-secondary';
+      sourceEl.textContent = 'Awaiting Sensor Telemetry';
+    }
     return;
   }
 
   const val = (signalEvent.event_value || '').toUpperCase();
-  const isSimulation = (signalEvent.source || 'simulation').toLowerCase() === 'simulation';
+  const rawSource = (signalEvent.source || '').toLowerCase();
+  const isSimulation = rawSource.includes('sim') || (signalEvent.sensor_id && String(signalEvent.sensor_id).toLowerCase().includes('sim'));
+
+  if (sourceEl) {
+    if (isSimulation) {
+      sourceEl.className = 'badge';
+      sourceEl.style.background = '#fef3c7';
+      sourceEl.style.color = '#92400e';
+      sourceEl.style.border = '1px solid #fcd34d';
+      sourceEl.textContent = 'SIMULATED (ESP32 Sim)';
+    } else {
+      sourceEl.className = 'badge badge-approved';
+      sourceEl.style.background = '';
+      sourceEl.style.color = '';
+      sourceEl.style.border = '';
+      sourceEl.textContent = 'PHYSICAL HARDWARE (Edge)';
+    }
+  }
 
   if (val.includes('RED')) {
     if (redLight) {
@@ -385,7 +468,10 @@ function updateTrafficSignalState(events) {
       textEl.style.color = '#10b981';
     }
   } else {
-    if (textEl) textEl.textContent = val;
+    if (textEl) {
+      textEl.textContent = val;
+      textEl.style.color = 'var(--text-color)';
+    }
   }
 
   if (sourceEl) {
@@ -789,3 +875,556 @@ function updateViolationsUi(violations) {
     })
     .join('');
 }
+
+/**
+ * =============================================================================
+ * PHASE 7: IOT TELEMETRY & EDGE ACTUATOR CONTROLLER (MQTT)
+ * =============================================================================
+ */
+
+let ledLocalState = { RED: 'OFF', YELLOW: 'OFF', GREEN: 'ON' };
+
+function initIotControls() {
+  // Traffic Light Signal Controls
+  const btnTlRed = document.getElementById('btn-tl-red');
+  const btnTlYellow = document.getElementById('btn-tl-yellow');
+  const btnTlGreen = document.getElementById('btn-tl-green');
+
+  if (btnTlRed) btnTlRed.addEventListener('click', () => sendTrafficLightCommand('RED'));
+  if (btnTlYellow) btnTlYellow.addEventListener('click', () => sendTrafficLightCommand('YELLOW'));
+  if (btnTlGreen) btnTlGreen.addEventListener('click', () => sendTrafficLightCommand('GREEN'));
+
+  // Servo Barrier Controls
+  const btnBarrierOpen = document.getElementById('btn-barrier-open');
+  const btnBarrierClose = document.getElementById('btn-barrier-close');
+
+  if (btnBarrierOpen) btnBarrierOpen.addEventListener('click', () => sendBarrierCommand('OPEN'));
+  if (btnBarrierClose) btnBarrierClose.addEventListener('click', () => sendBarrierCommand('CLOSE'));
+
+  // Commands Type Filter
+  const filterCmd = document.getElementById('commands-filter-type');
+  if (filterCmd) {
+    filterCmd.addEventListener('change', () => loadCommandsHistory());
+  }
+
+  // Initial barrier state load from confirmed physical history
+  updateConfirmedBarrierState();
+
+  // LED Controls
+  const btnLedRed = document.getElementById('btn-led-red');
+  const btnLedYellow = document.getElementById('btn-led-yellow');
+  const btnLedGreen = document.getElementById('btn-led-green');
+
+  if (btnLedRed) btnLedRed.addEventListener('click', () => toggleLedCommand('RED'));
+  if (btnLedYellow) btnLedYellow.addEventListener('click', () => toggleLedCommand('YELLOW'));
+  if (btnLedGreen) btnLedGreen.addEventListener('click', () => toggleLedCommand('GREEN'));
+
+  // LCD Preset Buttons
+  document.querySelectorAll('.lcd-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const msg = btn.getAttribute('data-msg');
+      if (msg) {
+        const inp = document.getElementById('custom-lcd-input');
+        if (inp) inp.value = msg;
+        sendHardwareCommand('lcd', { text: msg });
+      }
+    });
+  });
+
+  // Custom LCD Button
+  const btnSendLcd = document.getElementById('btn-send-custom-lcd');
+  if (btnSendLcd) {
+    btnSendLcd.addEventListener('click', () => {
+      const inp = document.getElementById('custom-lcd-input');
+      const text = (inp ? inp.value : '').trim();
+      if (!text) {
+        showToast('Please enter text for LCD display', 'warning');
+        return;
+      }
+      sendHardwareCommand('lcd', { text: text });
+    });
+  }
+
+  // Simulator Start / Stop
+  const btnStartSim = document.getElementById('btn-start-simulator');
+  const btnStopSim = document.getElementById('btn-stop-simulator');
+
+  if (btnStartSim) {
+    btnStartSim.addEventListener('click', async () => {
+      btnStartSim.disabled = true;
+      try {
+        const res = await fetch('/api/iot/simulator/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({}),
+        });
+        const json = await res.json();
+        if (res.ok && json.data && json.data.success) {
+          showToast(`ESP32 Simulator started (PID: ${json.data.pid})`, 'success');
+        } else {
+          showToast(`Could not start simulator: ${json.data ? json.data.error : 'Unknown'}`, 'error');
+        }
+      } catch (err) {
+        showToast(`Simulator launch error: ${err.message}`, 'error');
+      } finally {
+        loadIotData();
+      }
+    });
+  }
+
+  if (btnStopSim) {
+    btnStopSim.addEventListener('click', async () => {
+      btnStopSim.disabled = true;
+      try {
+        const res = await fetch('/api/iot/simulator/stop', { method: 'POST' });
+        const json = await res.json();
+        showToast(json.data ? json.data.message : 'Simulator stopped', 'info');
+      } catch (err) {
+        showToast(`Simulator stop error: ${err.message}`, 'error');
+      } finally {
+        loadIotData();
+      }
+    });
+  }
+}
+
+async function sendTrafficLightCommand(state) {
+  try {
+    const res = await fetch('/api/iot/traffic-light', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ state }),
+    });
+    const json = await res.json();
+    if (res.ok && json.data && json.data.success) {
+      showToast(`Traffic light set to ${state} (via MQTT)`, 'success');
+      const srcEl = document.getElementById('traffic-light-source-pill');
+      if (srcEl) srcEl.textContent = 'Manual Command';
+    } else {
+      showToast(`Command delivery failed: ${json.data ? json.data.error : 'Broker not connected'}`, 'error');
+    }
+  } catch (err) {
+    showToast(`Traffic light command error: ${err.message}`, 'error');
+  } finally {
+    loadIotData();
+  }
+}
+
+async function toggleLedCommand(color) {
+  const nextState = ledLocalState[color] === 'ON' ? 'OFF' : 'ON';
+  ledLocalState[color] = nextState;
+  await sendHardwareCommand('led', { color, state: nextState });
+}
+
+let confirmedBarrierState = 'CLOSED';
+let pendingBarrierCommandId = null;
+let pendingBarrierAction = null;
+
+function renderConfirmedBarrierState() {
+  const pill = document.getElementById('barrier-state-pill');
+  if (!pill) return;
+  if (confirmedBarrierState === 'OPEN') {
+    pill.textContent = 'OPEN';
+    pill.className = 'badge badge-approved';
+    pill.style.background = '#dcfce7';
+    pill.style.color = '#15803d';
+  } else {
+    pill.textContent = 'CLOSED';
+    pill.className = 'badge badge-secondary';
+    pill.style.background = '#f1f5f9';
+    pill.style.color = '#475569';
+  }
+}
+
+async function sendBarrierCommand(action) {
+  const pill = document.getElementById('barrier-state-pill');
+  const btnOpen = document.getElementById('btn-barrier-open');
+  const btnClose = document.getElementById('btn-barrier-close');
+
+  // 1. Show pending state indicator immediately (do NOT optimistically assume success)
+  if (pill) {
+    pill.textContent = action === 'OPEN' ? 'OPENING...' : 'CLOSING...';
+    pill.className = 'badge badge-warning';
+    pill.style.background = '#fef3c7';
+    pill.style.color = '#b45309';
+  }
+  if (btnOpen) btnOpen.disabled = true;
+  if (btnClose) btnClose.disabled = true;
+
+  try {
+    const res = await fetch('/api/iot/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command_type: 'barrier', action: action }),
+    });
+    const json = await res.json();
+    if (res.ok && json.data && json.data.success) {
+      pendingBarrierCommandId = json.data.command_id;
+      pendingBarrierAction = action;
+      showToast(`Barrier command (${action}) dispatched to ESP32...`, 'info');
+    } else {
+      pendingBarrierCommandId = null;
+      pendingBarrierAction = null;
+      renderConfirmedBarrierState();
+      showToast(`Barrier command dispatch failed: ${json.data ? json.data.error : 'Broker offline'}`, 'error');
+    }
+  } catch (err) {
+    pendingBarrierCommandId = null;
+    pendingBarrierAction = null;
+    renderConfirmedBarrierState();
+    showToast(`Barrier command error: ${err.message}`, 'error');
+  } finally {
+    if (btnOpen) btnOpen.disabled = false;
+    if (btnClose) btnClose.disabled = false;
+    await updateConfirmedBarrierState();
+    loadCommandsHistory();
+  }
+}
+
+async function updateConfirmedBarrierState() {
+  const pill = document.getElementById('barrier-state-pill');
+  if (!pill) return;
+
+  try {
+    // Query recent barrier commands (filtered to isolate from automated LCD announcements)
+    const res = await fetch('/api/iot/commands?type=barrier&limit=5');
+    if (!res.ok) return;
+    const json = await res.json();
+    const commands = json.data || [];
+
+    // Filter to physical hardware commands only (do not infer physical state from simulator)
+    const physicalCommands = commands.filter(
+      (c) => c.target_device && !c.target_device.toUpperCase().includes('SIM')
+    );
+
+    if (physicalCommands.length === 0) {
+      if (!pendingBarrierCommandId) renderConfirmedBarrierState();
+      return;
+    }
+
+    if (pendingBarrierCommandId) {
+      const match = physicalCommands.find((c) => c.command_id === pendingBarrierCommandId);
+      if (match) {
+        const st = (match.status || '').toLowerCase();
+        if (st === 'acknowledged') {
+          confirmedBarrierState = pendingBarrierAction || 'CLOSED';
+          pendingBarrierCommandId = null;
+          pendingBarrierAction = null;
+          renderConfirmedBarrierState();
+          showToast(`ESP32 Confirmed: Barrier ${confirmedBarrierState}`, 'success');
+          return;
+        } else if (st === 'failed') {
+          pendingBarrierCommandId = null;
+          pendingBarrierAction = null;
+          renderConfirmedBarrierState();
+          showToast('ESP32 Rejected: Barrier command failed', 'error');
+          return;
+        }
+        // Still pending/sent on broker
+        pill.textContent = 'PENDING...';
+        pill.className = 'badge badge-warning';
+        pill.style.background = '#fef3c7';
+        pill.style.color = '#b45309';
+        return;
+      }
+    }
+
+    // Reflect latest confirmed physical barrier command
+    const latestConfirmed = physicalCommands.find((c) => (c.status || '').toLowerCase() === 'acknowledged');
+    if (latestConfirmed) {
+      let action = 'CLOSED';
+      try {
+        const payloadObj = typeof latestConfirmed.payload === 'string' ? JSON.parse(latestConfirmed.payload) : latestConfirmed.payload;
+        if (payloadObj && payloadObj.action) action = payloadObj.action.toUpperCase();
+      } catch (e) {}
+
+      if (latestConfirmed.response_payload) {
+        try {
+          const respObj = typeof latestConfirmed.response_payload === 'string' ? JSON.parse(latestConfirmed.response_payload) : latestConfirmed.response_payload;
+          if (respObj && respObj.message && respObj.message.includes('OPEN')) action = 'OPEN';
+          if (respObj && respObj.message && respObj.message.includes('CLOSED')) action = 'CLOSED';
+        } catch (e) {}
+      }
+
+      confirmedBarrierState = action === 'OPEN' ? 'OPEN' : 'CLOSED';
+      renderConfirmedBarrierState();
+    } else {
+      renderConfirmedBarrierState();
+    }
+  } catch (err) {
+    // Retain last confirmed state on fetch error
+  }
+}
+
+async function sendHardwareCommand(type, params) {
+  try {
+    const res = await fetch('/api/iot/command', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command_type: type, ...params }),
+    });
+    const json = await res.json();
+    if (res.ok && json.data && json.data.success) {
+      showToast(`Hardware command (${type.toUpperCase()}) dispatched`, 'success');
+      if (type === 'lcd' && params.text) {
+        const prevEl = document.getElementById('lcd-display-preview');
+        if (prevEl) prevEl.textContent = `> ${params.text}`;
+      }
+    } else {
+      showToast(`Hardware command failed: ${json.data ? json.data.error : 'Broker offline'}`, 'error');
+    }
+  } catch (err) {
+    showToast(`Command dispatch error: ${err.message}`, 'error');
+  } finally {
+    loadIotData();
+  }
+}
+
+/**
+ * Periodically fetch live MQTT and edge telemetry.
+ */
+async function loadIotData() {
+  try {
+    const res = await fetch('/api/iot/status');
+    if (!res.ok) return;
+    const json = await res.json();
+    const data = json.data || {};
+
+    // 1. MQTT Broker pill & dot
+    const dotEl = document.getElementById('mqtt-broker-dot');
+    const pillEl = document.getElementById('mqtt-broker-pill');
+    const hostEl = document.getElementById('mqtt-broker-host');
+    const timeEl = document.getElementById('mqtt-last-conn-time');
+
+    if (hostEl && data.broker_host && data.broker_port) {
+      hostEl.textContent = `${data.broker_host}:${data.broker_port}`;
+    }
+
+    if (pillEl && dotEl) {
+      if (data.is_connected) {
+        dotEl.style.background = '#10b981';
+        pillEl.textContent = 'CONNECTED';
+        pillEl.style.background = '#065f46';
+        pillEl.style.color = '#6ee7b7';
+      } else if (data.connection_state === 'broker_unavailable') {
+        dotEl.style.background = '#f59e0b';
+        pillEl.textContent = 'BROKER OFFLINE';
+        pillEl.style.background = '#78350f';
+        pillEl.style.color = '#fde68a';
+      } else {
+        dotEl.style.background = '#ef4444';
+        pillEl.textContent = 'DISCONNECTED';
+        pillEl.style.background = '#1e293b';
+        pillEl.style.color = '#94a3b8';
+      }
+    }
+
+    if (timeEl && data.last_connected_at) {
+      timeEl.textContent = `Connected: ${formatDateTime(data.last_connected_at)}`;
+    }
+
+    // Phase 8: Update System Health Bar MQTT & Simulator & Automation badges
+    const sysMqttBadge = document.getElementById('sysbar-mqtt-badge');
+    if (sysMqttBadge) {
+      if (data.is_connected) {
+        sysMqttBadge.className = 'badge badge-approved';
+        sysMqttBadge.style.background = '';
+        sysMqttBadge.style.color = '';
+        sysMqttBadge.textContent = 'CONNECTED';
+      } else {
+        sysMqttBadge.className = 'badge';
+        sysMqttBadge.style.background = '#334155';
+        sysMqttBadge.style.color = '#cbd5e1';
+        sysMqttBadge.textContent = 'STANDBY';
+      }
+    }
+
+    const sysSimBadge = document.getElementById('sysbar-sim-badge');
+    const simData = data.simulator || {};
+    if (sysSimBadge) {
+      if (simData.is_running) {
+        sysSimBadge.className = 'badge badge-approved';
+        sysSimBadge.textContent = `RUNNING (PID: ${simData.pid})`;
+      } else {
+        sysSimBadge.className = 'badge badge-secondary';
+        sysSimBadge.textContent = 'STOPPED';
+      }
+    }
+
+    const sysAutoBadge = document.getElementById('sysbar-auto-badge');
+    const auto = data.automation || {};
+    if (sysAutoBadge) {
+      if (auto.enabled) {
+        sysAutoBadge.className = 'badge badge-approved';
+        sysAutoBadge.textContent = `ACTIVE (${auto.cooldown_sec || 5}s)`;
+      } else {
+        sysAutoBadge.className = 'badge badge-warning';
+        sysAutoBadge.textContent = 'PAUSED';
+      }
+    }
+
+    // 2. ESP32 Device Badge & Telemetry
+    const espBadge = document.getElementById('mqtt-esp32-badge');
+    const espDevId = document.getElementById('mqtt-esp32-dev-id');
+    const espMeta = document.getElementById('mqtt-esp32-telemetry-meta');
+
+    const devices = data.active_devices || [];
+    // Prefer active online physical device or any online device
+    const activeDev = devices.find(d => d.status === 'online' && !d.device_id.includes('SIM'))
+      || devices.find(d => d.status === 'online')
+      || (devices.length > 0 ? devices[0] : null);
+
+    if (espBadge && espDevId) {
+      if (activeDev && activeDev.status === 'online') {
+        espBadge.textContent = 'ONLINE';
+        espBadge.className = 'badge badge-approved';
+        espDevId.textContent = activeDev.device_id || 'ESP32_TRAFFIC_01';
+      } else {
+        espBadge.textContent = 'OFFLINE';
+        espBadge.className = 'badge badge-secondary';
+        espDevId.textContent = activeDev ? activeDev.device_id : '--';
+      }
+    }
+
+    if (espMeta && activeDev && activeDev.telemetry) {
+      const tel = activeDev.telemetry;
+      const uptimeVal = tel.uptime !== undefined ? tel.uptime : tel.uptime_sec;
+      const uptime = uptimeVal !== undefined ? `${uptimeVal}s` : '--';
+      const heapVal = tel.free_heap !== undefined ? tel.free_heap : tel.free_heap_bytes;
+      const heap = heapVal ? `${Math.round(heapVal / 1024)} KB` : '--';
+      const rssiStr = (tel.rssi !== undefined && tel.rssi !== null) ? ` • RSSI: ${tel.rssi} dBm` : '';
+      const ipStr = tel.ip_address ? ` • IP: ${tel.ip_address}` : '';
+      espMeta.textContent = `Uptime: ${uptime} • Heap: ${heap}${rssiStr}${ipStr}`;
+    }
+
+    // 3. Dual IR Beams & Speed
+    const ir1El = document.getElementById('ir1-beam-state');
+    const ir2El = document.getElementById('ir2-beam-state');
+    const speedEl = document.getElementById('ir-speed-val');
+
+    const speedStats = data.speed_stats || {};
+    if (speedEl) {
+      if (speedStats.last_speed_kmph !== null && speedStats.last_speed_kmph !== undefined) {
+        speedEl.textContent = `${speedStats.last_speed_kmph} km/h`;
+      } else {
+        speedEl.textContent = '-- km/h';
+      }
+    }
+
+    // Update IR beam highlight if active
+    if (ir1El) {
+      const activeTransits = speedStats.active_transits_count || 0;
+      if (activeTransits > 0) {
+        ir1El.textContent = 'ACTIVE';
+        ir1El.style.color = '#f97316';
+      } else {
+        ir1El.textContent = 'CLEAR';
+        ir1El.style.color = '#10b981';
+      }
+    }
+
+    // 4. Traffic Light State highlight
+    const activeLight = (data.active_traffic_light || '').toUpperCase();
+    const btnRed = document.getElementById('btn-tl-red');
+    const btnYel = document.getElementById('btn-tl-yellow');
+    const btnGrn = document.getElementById('btn-tl-green');
+
+    if (btnRed) btnRed.style.boxShadow = activeLight === 'RED' ? '0 0 0 3px #ef4444' : 'none';
+    if (btnYel) btnYel.style.boxShadow = activeLight === 'YELLOW' ? '0 0 0 3px #f59e0b' : 'none';
+    if (btnGrn) btnGrn.style.boxShadow = activeLight === 'GREEN' ? '0 0 0 3px #10b981' : 'none';
+
+    // Synchronize signal widget if activeLight exists and no recent DB event was found
+    if (activeLight && (!latestSignalEvent || !latestSignalEvent.event_value)) {
+      updateTrafficSignalState({
+        event_value: activeLight,
+        source: 'simulation',
+        sensor_id: 'ACTIVE_BROKER_FEED',
+      });
+    }
+
+    // 5. Simulator Status
+    const sim = data.simulator || {};
+    const simLabel = document.getElementById('sim-status-label');
+    const btnStart = document.getElementById('btn-start-simulator');
+    const btnStop = document.getElementById('btn-stop-simulator');
+
+    if (simLabel) {
+      if (sim.is_running) {
+        simLabel.textContent = `Status: Running • PID: ${sim.pid} • Uptime: ${sim.uptime_sec}s`;
+        simLabel.style.color = '#16a34a';
+        if (btnStart) btnStart.disabled = true;
+        if (btnStop) btnStop.disabled = false;
+      } else {
+        simLabel.textContent = 'Status: Stopped • PID: --';
+        simLabel.style.color = 'var(--text-muted)';
+        if (btnStart) btnStart.disabled = false;
+        if (btnStop) btnStop.disabled = true;
+      }
+    }
+
+    // 6. Confirmed Physical Barrier State
+    updateConfirmedBarrierState();
+
+    // 7. Fetch Recent Commands Table
+    loadCommandsHistory();
+  } catch (err) {
+    // Silent fail on polling errors
+  }
+}
+
+async function loadCommandsHistory() {
+  const tbody = document.getElementById('monitoring-commands-table-body');
+  const countBadge = document.getElementById('commands-history-count-badge');
+  const filterSelect = document.getElementById('commands-filter-type');
+  if (!tbody) return;
+
+  const typeFilter = filterSelect ? filterSelect.value.trim() : '';
+  const url = typeFilter
+    ? `/api/iot/commands?type=${encodeURIComponent(typeFilter)}&limit=15`
+    : '/api/iot/commands?limit=15';
+
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return;
+    const json = await res.json();
+    const commands = json.data || [];
+
+    if (countBadge) countBadge.textContent = `${commands.length} Commands`;
+
+    if (commands.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="7" class="empty-state">
+            No hardware commands dispatched in this session yet.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = commands
+      .map((c) => {
+        const st = (c.status || 'sent').toLowerCase();
+        let stBadge = 'badge-secondary';
+        if (st === 'acknowledged') stBadge = 'badge-approved';
+        else if (st === 'failed') stBadge = 'badge-rejected';
+        else if (st === 'sent') stBadge = 'badge-warning';
+
+        return `
+          <tr>
+            <td><code>${escapeHtml(c.command_id)}</code></td>
+            <td><strong>${escapeHtml(c.target_device)}</strong></td>
+            <td><span class="badge badge-primary">${escapeHtml((c.command_type || '').toUpperCase())}</span></td>
+            <td><code style="font-size: 11px;">${escapeHtml(c.payload)}</code></td>
+            <td><span class="badge ${stBadge}">${st.toUpperCase()}</span></td>
+            <td style="font-size: 12px; color: var(--text-muted);">${formatDateTime(c.issued_at)}</td>
+            <td style="font-size: 12px; color: var(--text-muted);">${c.acknowledged_at ? formatDateTime(c.acknowledged_at) : '—'}</td>
+          </tr>
+        `;
+      })
+      .join('');
+  } catch (err) {
+    // Silent fail
+  }
+}
+

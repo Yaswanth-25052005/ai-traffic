@@ -64,6 +64,8 @@ database/*.sqlite3
 # ==============================================================================
 evidence/violations/*
 !evidence/violations/.gitkeep
+evidence/plates/*
+!evidence/plates/.gitkeep
 evidence/test_violations/
 
 # ==============================================================================

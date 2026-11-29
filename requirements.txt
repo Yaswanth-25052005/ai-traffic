@@ -21,7 +21,6 @@ numpy>=1.26.0
 # Phase 5: Automatic Number Plate Recognition (ANPR) & OCR
 easyocr>=1.7.0
 
-# ==============================================================================
-# Future Phases (Reserved):
-# Phase 6 (Traffic Violations & IoT): paho-mqtt
-# ==============================================================================
+# Phase 7: IoT & MQTT Communication
+paho-mqtt>=2.0.0
+

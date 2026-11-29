@@ -134,7 +134,8 @@ class PlateOCR:
 
     def recognize_best(self, variants: list[tuple[str, np.ndarray]]) -> tuple[str, float, str]:
         """
-        Run OCR across multiple preprocessed image variants and select the candidate with highest confidence.
+        Run OCR across preprocessed image variants, prioritizing valid Indian registration
+        formats and exiting early on high-confidence valid detections for performance.
 
         :param variants: List of (variant_name, image_array)
         :return: (best_text, best_confidence, best_variant_name)
@@ -142,13 +143,38 @@ class PlateOCR:
         best_text = ""
         best_conf = 0.0
         best_variant = "none"
+        best_is_valid = False
+
+        from ai.plate_validator import PlateValidator
 
         for vname, vimg in variants:
             text, conf, _ = self.recognize_single(vimg)
-            # Prioritize length and confidence for license plate strings
-            if len(text) >= 4 and conf > best_conf:
-                best_text = text
-                best_conf = conf
-                best_variant = vname
+            if not text or len(text) < 4:
+                continue
+
+            val = PlateValidator.validate(text)
+            is_valid = val.get("is_valid", False)
+
+            # 1. If valid Indian plate with high confidence (>= 0.75), exit early!
+            if is_valid and conf >= 0.75:
+                return val.get("normalized", text), conf, vname
+
+            # 2. Prefer valid formats over invalid/fragmented OCR outputs
+            if is_valid:
+                if not best_is_valid or conf > best_conf:
+                    best_text = val.get("normalized", text)
+                    best_conf = conf
+                    best_variant = vname
+                    best_is_valid = True
+            elif not best_is_valid:
+                # Only accept non-valid text if at least length 7 and higher confidence
+                if len(text) >= 7 and conf > best_conf:
+                    best_text = val.get("normalized", text)
+                    best_conf = conf
+                    best_variant = vname
+                elif not best_text and conf > best_conf:
+                    best_text = text
+                    best_conf = conf
+                    best_variant = vname
 
         return best_text, best_conf, best_variant

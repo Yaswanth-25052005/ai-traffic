@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import torch
+import cv2
 
 from ai.vehicle_detector import VehicleDetector
 from ai.vehicle_counter import VehicleCounter
@@ -259,6 +260,57 @@ def test_video_source_read_sample(tmp_path):
     assert source.is_opened is False
 
 
+def test_video_source_stream_url_handling():
+    """A. Verify VideoSource preserves stream URL string, passes to cv2.VideoCapture, and releases."""
+    stream_url = "http://192.168.29.89:81/stream"
+    source = VideoSource(source_type="stream", video_path=stream_url, loop=False)
+
+    # Verify video_path is exact string and not converted to Path on Windows
+    assert isinstance(source.video_path, str)
+    assert source.video_path == stream_url
+
+    with patch("ai.video_source.cv2.VideoCapture") as mock_cap_cls:
+        mock_cap = MagicMock()
+        mock_cap.isOpened.return_value = True
+        mock_cap.get.side_effect = lambda prop: {
+            cv2.CAP_PROP_FPS: 25.0,
+            cv2.CAP_PROP_FRAME_WIDTH: 640.0,
+            cv2.CAP_PROP_FRAME_HEIGHT: 480.0,
+        }.get(prop, 0.0)
+        mock_cap_cls.return_value = mock_cap
+
+        assert source.open() is True
+        assert source.is_opened is True
+        mock_cap_cls.assert_called_once_with(stream_url)
+        assert source.fps == 25.0
+        assert source.frame_width == 640
+        assert source.frame_height == 480
+
+        source.release()
+        assert source.is_opened is False
+        mock_cap.release.assert_called_once()
+
+
+def test_video_source_stream_read_failure_no_seek():
+    """B. Verify failed stream read does not seek to frame 0 and returns (False, None)."""
+    stream_url = "http://192.168.29.89:81/stream"
+    source = VideoSource(source_type="stream", video_path=stream_url, loop=True)
+
+    with patch("ai.video_source.cv2.VideoCapture") as mock_cap_cls:
+        mock_cap = MagicMock()
+        mock_cap.isOpened.return_value = True
+        mock_cap.read.return_value = (False, None)
+        mock_cap_cls.return_value = mock_cap
+
+        source.open()
+        ret, frame = source.read()
+
+        assert ret is False
+        assert frame is None
+        # Verify set(cv2.CAP_PROP_POS_FRAMES, 0) was NEVER called on stream source
+        mock_cap.set.assert_not_called()
+
+
 # ==============================================================================
 # 5. VideoPipeline Lifecycle Tests
 # ==============================================================================
@@ -298,6 +350,77 @@ def test_video_pipeline_lifecycle():
         stopped = pipeline.stop()
         assert stopped is True
         assert pipeline.state == "stopped"
+
+
+def test_video_pipeline_stream_lifecycle_and_flags():
+    """E. Verify pipeline start with stream sets source_type, source_name, and flags correctly."""
+    pipeline = VideoPipeline()
+    stream_url = "http://192.168.29.89:81/stream"
+
+    with patch("ai.video_pipeline.VehicleDetector") as mock_det_cls, \
+         patch("ai.video_pipeline.VideoSource") as mock_src_cls, \
+         patch.object(pipeline, "_processing_loop"):
+
+        mock_det = MagicMock()
+        mock_det_cls.return_value = mock_det
+
+        mock_src = MagicMock()
+        mock_src.is_opened = True
+        mock_src_cls.return_value = mock_src
+
+        started = pipeline.start(source_type="stream", video_path=stream_url)
+        assert started is True
+        assert pipeline.state == "running"
+        assert pipeline.source_type == "stream"
+        assert "ESP32-CAM" in pipeline.source_name
+        assert "192.168.29.89" in pipeline.source_name
+
+        # Verify VideoSource constructor received unchanged URL string
+        mock_src_cls.assert_called_once()
+        assert mock_src_cls.call_args.kwargs["source_type"] == "stream"
+        assert mock_src_cls.call_args.kwargs["video_path"] == stream_url
+
+        pipeline.stop()
+        assert pipeline.state == "stopped"
+
+
+def test_video_pipeline_stream_sync_flags_in_loop():
+    """E. Verify that in processing loop, stream has is_live_stream=True but has_aligned_timeline=False."""
+    pipeline = VideoPipeline()
+    pipeline.source_type = "stream"
+    pipeline._stop_event.clear()
+
+    mock_src = MagicMock()
+    mock_src.is_opened = True
+    mock_src.read.side_effect = [
+        (True, np.zeros((480, 640, 3), dtype=np.uint8)),
+        (False, None),
+    ]
+    pipeline.video_source = mock_src
+
+    mock_vm = MagicMock()
+    mock_vm.red_light_detector.get_stop_line_pixels.return_value = None
+    mock_vm.red_light_detector.get_traffic_signal_state.return_value = {"state": "GREEN"}
+    mock_vm.red_light_count = 0
+    mock_vm.no_helmet_count = 0
+    mock_vm.total_violations = 0
+    pipeline.violation_manager = mock_vm
+
+    mock_det = MagicMock()
+    mock_det.detect_and_track.return_value = []
+    pipeline.detector = mock_det
+
+    def stop_after_one(*args, **kwargs):
+        pipeline._stop_event.set()
+        return []
+    mock_vm.process_frame.side_effect = stop_after_one
+
+    pipeline._processing_loop()
+
+    mock_vm.process_frame.assert_called_once()
+    call_kwargs = mock_vm.process_frame.call_args.kwargs
+    assert call_kwargs["is_live_stream"] is True
+    assert call_kwargs["has_aligned_timeline"] is False
 
 
 # ==============================================================================
@@ -374,6 +497,62 @@ def test_api_ai_start_and_stop_flow(api_client):
         assert res_stop.status_code == 200
         assert res_stop.get_json()["success"] is True
         mock_stop.assert_called_once()
+
+
+def test_api_ai_start_stream_validation(api_client):
+    """C. Verify stream URL validation: valid accepted, missing/invalid rejected with HTTP 400."""
+    # Missing stream URL
+    res_missing = api_client.post("/api/ai/start", json={"source_type": "stream"})
+    assert res_missing.status_code == 400
+    assert "required when source_type is 'stream'" in res_missing.get_json()["message"]
+
+    # Empty string stream URL
+    res_empty = api_client.post("/api/ai/start", json={"source_type": "stream", "video_path": "   "})
+    assert res_empty.status_code == 400
+    assert "required when source_type is 'stream'" in res_empty.get_json()["message"]
+
+    # Invalid scheme (not http/https)
+    res_bad_scheme = api_client.post(
+        "/api/ai/start",
+        json={"source_type": "stream", "video_path": "rtsp://192.168.29.89/live"},
+    )
+    assert res_bad_scheme.status_code == 400
+    assert "scheme" in res_bad_scheme.get_json()["message"]
+
+    # Missing hostname
+    res_bad_host = api_client.post(
+        "/api/ai/start",
+        json={"source_type": "stream", "video_path": "http:///stream"},
+    )
+    assert res_bad_host.status_code == 400
+    assert "hostname" in res_bad_host.get_json()["message"]
+
+    # Embedded credentials rejected
+    res_creds = api_client.post(
+        "/api/ai/start",
+        json={"source_type": "stream", "video_path": "http://admin:secret@192.168.29.89:81/stream"},
+    )
+    assert res_creds.status_code == 400
+    assert "credentials" in res_creds.get_json()["message"]
+
+
+def test_api_ai_start_stream_success(api_client):
+    """D. Verify POST /api/ai/start with stream source passes unchanged URL to pipeline.start()."""
+    from ai.video_pipeline import get_pipeline
+    pipeline = get_pipeline()
+    stream_url = "http://192.168.29.89:81/stream"
+
+    with patch.object(pipeline, "start", return_value=True) as mock_start:
+        res = api_client.post(
+            "/api/ai/start",
+            json={"source_type": "stream", "video_path": stream_url},
+        )
+        assert res.status_code == 200
+        assert res.get_json()["success"] is True
+        mock_start.assert_called_once()
+        call_kwargs = mock_start.call_args.kwargs
+        assert call_kwargs["source_type"] == "stream"
+        assert call_kwargs["video_path"] == stream_url
 
 
 def test_api_ai_video_feed_headers(api_client):

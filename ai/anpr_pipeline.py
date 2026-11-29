@@ -32,18 +32,41 @@ class ANPRPipeline:
         plate_detector: LicensePlateDetector | None = None,
         plate_preprocessor: PlatePreprocessor | None = None,
         plate_ocr: PlateOCR | None = None,
-        ocr_interval_frames: int = 5,
-        max_attempts_per_track: int = 5,
-        min_ocr_conf: float = 0.35,
+        ocr_interval_frames: int | None = 5,
+        max_attempts_per_track: int | None = 5,
+        min_ocr_conf: float | None = 0.35,
     ):
+        from config.config import get_config
+        cfg = get_config()
+
         self.detector = plate_detector or LicensePlateDetector()
         self.preprocessor = plate_preprocessor or PlatePreprocessor()
         self.ocr = plate_ocr or PlateOCR()
         self.validator = PlateValidator()
 
-        self.ocr_interval_frames = ocr_interval_frames
-        self.max_attempts_per_track = max_attempts_per_track
-        self.min_ocr_conf = min_ocr_conf
+        self.ocr_interval_frames = (
+            ocr_interval_frames
+            if ocr_interval_frames is not None
+            else getattr(cfg, "OCR_INTERVAL_FRAMES", 5)
+        )
+        self.max_attempts_per_track = (
+            max_attempts_per_track
+            if max_attempts_per_track is not None
+            else getattr(cfg, "OCR_MAX_ATTEMPTS_PER_TRACK", 5)
+        )
+        self.min_ocr_conf = (
+            min_ocr_conf
+            if min_ocr_conf is not None
+            else getattr(cfg, "OCR_CONFIDENCE_THRESHOLD", 0.35)
+        )
+
+        # Performance optimization thresholds (Phase 9)
+        self.max_ocr_per_frame = getattr(cfg, "ANPR_MAX_OCR_PER_FRAME", 1)
+        self.min_vehicle_width = getattr(cfg, "ANPR_MIN_VEHICLE_BBOX_WIDTH", 80)
+        self.min_vehicle_height = getattr(cfg, "ANPR_MIN_VEHICLE_BBOX_HEIGHT", 50)
+        self.min_plate_width = getattr(cfg, "ANPR_MIN_PLATE_BBOX_WIDTH", 45)
+        self.min_plate_height = getattr(cfg, "ANPR_MIN_PLATE_BBOX_HEIGHT", 15)
+        self.min_plate_area = getattr(cfg, "ANPR_MIN_PLATE_BBOX_AREA", 800)
 
         # Tracking ID state: {track_id: {"attempts": int, "last_frame": int, "best_result": dict}}
         self.active_tracks: dict[int, dict[str, Any]] = {}
@@ -77,6 +100,12 @@ class ANPRPipeline:
             "ocr_interval_frames": self.ocr_interval_frames,
             "max_attempts_per_track": self.max_attempts_per_track,
             "min_ocr_conf": self.min_ocr_conf,
+            "max_ocr_per_frame": self.max_ocr_per_frame,
+            "min_vehicle_width": self.min_vehicle_width,
+            "min_vehicle_height": self.min_vehicle_height,
+            "min_plate_width": self.min_plate_width,
+            "min_plate_height": self.min_plate_height,
+            "min_plate_area": self.min_plate_area,
             "total_plates_detected": self.total_plates_detected,
             "total_ocr_runs": self.total_ocr_runs,
             "total_successful_recognitions": self.total_successful_recognitions,
@@ -112,6 +141,7 @@ class ANPRPipeline:
             return detections
 
         current_track_ids = set()
+        ocr_candidates = []
 
         for det in detections:
             track_id = det.get("track_id")
@@ -137,24 +167,47 @@ class ANPRPipeline:
             best_res = track_state.get("best_result")
 
             # Check if eligible to run OCR
+            has_valid_plate = best_res is not None and (best_res.get("is_valid", False) or best_res.get("matched_vehicle") is not None)
             has_high_confidence = best_res is not None and best_res.get("confidence", 0.0) >= 0.85
             reached_max_attempts = track_state["attempts"] >= self.max_attempts_per_track
             too_soon = (frame_idx - track_state["last_frame"]) < self.ocr_interval_frames
 
-            should_run_ocr = not (has_high_confidence or reached_max_attempts or too_soon)
+            # Dimension filter (ignore distant/tiny vehicle bounding boxes)
+            vw = abs(v_bbox[2] - v_bbox[0])
+            vh = abs(v_bbox[3] - v_bbox[1])
+            is_large_enough = (vw >= self.min_vehicle_width and vh >= self.min_vehicle_height)
+
+            should_run_ocr = not (has_valid_plate or has_high_confidence or reached_max_attempts or too_soon) and is_large_enough
 
             if should_run_ocr:
-                track_state["last_frame"] = frame_idx
-                track_state["attempts"] += 1
-                self.total_ocr_runs += 1
+                area = vw * vh
+                ocr_candidates.append((area, det, v_bbox, track_id, track_state, best_res))
 
-                # 1. Detect plate within vehicle bounding box
-                plate_dets = self.detector.detect_plates(frame, vehicle_bbox=v_bbox)
-                if plate_dets:
+        # Sort candidates by vehicle bbox area descending (prioritize closer, clearer vehicles)
+        ocr_candidates.sort(key=lambda c: c[0], reverse=True)
+        candidates_to_process = (
+            ocr_candidates if self.max_ocr_per_frame <= 0 else ocr_candidates[:self.max_ocr_per_frame]
+        )
+
+        for _, det, v_bbox, track_id, track_state, best_res in candidates_to_process:
+            track_state["last_frame"] = frame_idx
+            track_state["attempts"] += 1
+            self.total_ocr_runs += 1
+
+            # 1. Detect plate within vehicle bounding box
+            plate_dets = self.detector.detect_plates(frame, vehicle_bbox=v_bbox)
+            if plate_dets:
+                best_plate_det = max(plate_dets, key=lambda p: p["confidence"])
+                plate_bbox = best_plate_det["bbox"]
+                plate_det_conf = best_plate_det["confidence"]
+
+                # Validate plate crop size
+                pw = abs(plate_bbox[2] - plate_bbox[0])
+                ph = abs(plate_bbox[3] - plate_bbox[1])
+                p_area = pw * ph
+
+                if pw >= self.min_plate_width and ph >= self.min_plate_height and p_area >= self.min_plate_area:
                     self.total_plates_detected += 1
-                    best_plate_det = max(plate_dets, key=lambda p: p["confidence"])
-                    plate_bbox = best_plate_det["bbox"]
-                    plate_det_conf = best_plate_det["confidence"]
 
                     # 2. Crop plate
                     crop = self.preprocessor.crop_plate(frame, plate_bbox)
@@ -223,25 +276,33 @@ class ANPRPipeline:
                                 }
 
                                 track_state["best_result"] = new_best
-                                self.latest_recognition = {
-                                    **new_best,
-                                    "tracking_id": track_id,
-                                    "vehicle_class": det.get("class_name", "vehicle"),
-                                }
-                                self.total_successful_recognitions += 1
+
+                                # Only promote to dashboard highlight and successful count if valid format or matched in DB
+                                if val_res["is_valid"] or matched_veh:
+                                    self.latest_recognition = {
+                                        **new_best,
+                                        "tracking_id": track_id,
+                                        "vehicle_class": det.get("class_name", "vehicle"),
+                                    }
+                                    self.total_successful_recognitions += 1
 
                                 logger.info(
-                                    "ANPR Recognized: Plate '%s' (Track #%d, Conf: %.2f, Status: %s)",
+                                    "ANPR Recognized: Plate '%s' (Track #%d, Conf: %.2f, Status: %s, Valid: %s)",
                                     norm_plate,
                                     track_id,
                                     ocr_conf,
                                     rec_status,
+                                    val_res["is_valid"],
                                 )
 
-            # Attach best available recognition result to vehicle detection dictionary
-            active_best = track_state.get("best_result")
-            if active_best:
-                det["license_plate"] = active_best
+        # Attach best available recognition result to vehicle detection dictionary
+        for det in detections:
+            track_id = det.get("track_id")
+            if track_id in self.active_tracks:
+                active_best = self.active_tracks[track_id].get("best_result")
+                # Only display valid Indian plates or matched registered vehicles on annotated boxes
+                if active_best and (active_best.get("is_valid") or active_best.get("matched_vehicle")):
+                    det["license_plate"] = active_best
 
         # Garbage collect tracks no longer in active video
         if frame_idx % 30 == 0 or len(self.active_tracks) > 300:

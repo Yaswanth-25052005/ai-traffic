@@ -24,7 +24,7 @@ class Config:
     # Project Information
     APP_NAME = "Smart Traffic Violation Detection System"
     VERSION = "1.0.0"
-    PHASE = "Phase 6 - Traffic Violation Detection"
+    PHASE = "Phase 10 - Physical ESP32 Hardware Integration"
 
     # Security: Secret key should be overridden by .env in production
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-key-traffic-violation-system-change-in-prod")
@@ -74,10 +74,37 @@ class Config:
     HELMET_INTERVAL_FRAMES = int(os.getenv("HELMET_INTERVAL_FRAMES", 5))
     VIOLATION_DUPLICATE_SUPPRESSION_SEC = float(os.getenv("VIOLATION_DUPLICATE_SUPPRESSION_SEC", 10.0))
 
-    # Hardware & IoT Placeholders (Reserved for future phases)
+    # Phase 7 & 10: Hardware, IoT & MQTT Settings
     MQTT_BROKER = os.getenv("MQTT_BROKER", "127.0.0.1")
     MQTT_PORT = int(os.getenv("MQTT_PORT", 1883))
+    MQTT_CLIENT_ID = os.getenv("MQTT_CLIENT_ID", "traffic_backend_server")
+    MQTT_USERNAME = os.getenv("MQTT_USERNAME", None)
+    MQTT_PASSWORD = os.getenv("MQTT_PASSWORD", None)
+    MQTT_KEEPALIVE = int(os.getenv("MQTT_KEEPALIVE", 60))
+    MQTT_RECONNECT_DELAY_SEC = float(os.getenv("MQTT_RECONNECT_DELAY_SEC", 5.0))
+    MQTT_BASE_TOPIC = os.getenv("MQTT_BASE_TOPIC", "traffic")
+    MQTT_IR_SEPARATION_METERS = float(os.getenv("MQTT_IR_SEPARATION_METERS", 5.0))
+    MQTT_AUTO_CONNECT = os.getenv("MQTT_AUTO_CONNECT", "true").lower() == "true"
+    PHYSICAL_DEVICE_ID = os.getenv("PHYSICAL_DEVICE_ID", "ESP32_TRAFFIC_01")
+    SIMULATOR_DEVICE_ID = os.getenv("SIMULATOR_DEVICE_ID", "SIMULATOR_ESP32_01")
     MQTT_TOPIC_VIOLATIONS = os.getenv("MQTT_TOPIC_VIOLATIONS", "traffic/violations")
+
+    # Phase 8: System Integration & Hardware Automation Settings
+    HARDWARE_AUTOMATION_ENABLED = os.getenv("HARDWARE_AUTOMATION_ENABLED", "true").lower() == "true"
+    HARDWARE_AUTOMATION_COOLDOWN_SEC = float(os.getenv("HARDWARE_AUTOMATION_COOLDOWN_SEC", 5.0))
+    HARDWARE_AUTOMATION_ALERT_LCD = os.getenv("HARDWARE_AUTOMATION_ALERT_LCD", "true").lower() == "true"
+    HARDWARE_AUTOMATION_ALERT_LED = os.getenv("HARDWARE_AUTOMATION_ALERT_LED", "true").lower() == "true"
+    ALLOW_AUTO_BARRIER = False  # Strict safety rule: Barrier MUST NOT be automatically triggered by raw AI
+
+    # Phase 9: Performance Optimization & Reliability Settings
+    AI_MAX_PROCESSING_DIMENSION = int(os.getenv("AI_MAX_PROCESSING_DIMENSION", 1280))  # Max frame dimension for inference, 0 to disable
+    ANPR_MAX_OCR_PER_FRAME = int(os.getenv("ANPR_MAX_OCR_PER_FRAME", 1))  # Limit concurrent OCR attempts per frame
+    ANPR_MIN_VEHICLE_BBOX_WIDTH = int(os.getenv("ANPR_MIN_VEHICLE_BBOX_WIDTH", 80))
+    ANPR_MIN_VEHICLE_BBOX_HEIGHT = int(os.getenv("ANPR_MIN_VEHICLE_BBOX_HEIGHT", 50))
+    ANPR_MIN_PLATE_BBOX_WIDTH = int(os.getenv("ANPR_MIN_PLATE_BBOX_WIDTH", 45))
+    ANPR_MIN_PLATE_BBOX_HEIGHT = int(os.getenv("ANPR_MIN_PLATE_BBOX_HEIGHT", 15))
+    ANPR_MIN_PLATE_BBOX_AREA = int(os.getenv("ANPR_MIN_PLATE_BBOX_AREA", 800))
+    MJPEG_STREAM_TARGET_FPS = int(os.getenv("MJPEG_STREAM_TARGET_FPS", 25))
 
     # Flask Settings
     DEBUG = False

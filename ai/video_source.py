@@ -4,7 +4,6 @@ Video source abstraction for sample files, webcams, and network streams.
 
 import logging
 from pathlib import Path
-from typing import Any
 import cv2
 import numpy as np
 
@@ -14,6 +13,7 @@ logger = logging.getLogger(__name__)
 class VideoSource:
     """
     Manages video frame ingestion with validation, loopback support, and safe resource disposal.
+    Supports sample video files, local webcams, and network MJPEG/RTSP streams (e.g. ESP32-CAM).
     """
 
     def __init__(
@@ -25,14 +25,21 @@ class VideoSource:
     ):
         """
         :param source_type: 'sample', 'webcam', or 'stream'
-        :param video_path: Path to sample video file
-        :param webcam_index: Integer index for local webcam device
+        :param video_path: Path to sample video file (sample) or network stream URL string (stream)
+        :param webcam_index: Integer index for local webcam device (webcam)
         :param loop: Loop sample video files continuously when EOF is reached
         """
-        self.source_type = source_type.lower()
-        self.video_path = Path(video_path) if video_path else None
-        self.webcam_index = int(webcam_index)
-        self.loop = loop
+        self.source_type: str = source_type.lower()
+        if self.source_type == "sample":
+            self.video_path: Path | str | None = Path(video_path) if video_path else None
+        elif self.source_type == "stream":
+            # Preserve stream URL exactly as a normal string (do not convert to Path on Windows)
+            self.video_path: Path | str | None = str(video_path) if video_path else None
+        else:
+            self.video_path = None
+
+        self.webcam_index: int = int(webcam_index)
+        self.loop: bool = loop
 
         self.cap: cv2.VideoCapture | None = None
         self.is_opened: bool = False
@@ -43,14 +50,16 @@ class VideoSource:
     def open(self) -> bool:
         """
         Validate and open video capture stream.
-        Raises descriptive exceptions on validation failure.
+        Raises descriptive exceptions on validation or connection failure.
         """
         self.release()
 
         if self.source_type == "sample":
             if not self.video_path:
                 from config.config import get_config
-                self.video_path = get_config().SAMPLE_VIDEO_PATH
+                self.video_path = Path(get_config().SAMPLE_VIDEO_PATH)
+            elif isinstance(self.video_path, str):
+                self.video_path = Path(self.video_path)
 
             if not self.video_path.exists():
                 raise FileNotFoundError(f"Sample video file not found at '{self.video_path}'")
@@ -66,17 +75,23 @@ class VideoSource:
         elif self.source_type == "stream":
             if not self.video_path:
                 raise ValueError("Stream URL must be provided for stream source type")
-            logger.info("Opening network video stream: %s", self.video_path)
-            self.cap = cv2.VideoCapture(str(self.video_path))
+            stream_url = str(self.video_path)
+            logger.info("Opening network video stream: %s", stream_url)
+            self.cap = cv2.VideoCapture(stream_url)
+
         else:
             raise ValueError(f"Unsupported source type '{self.source_type}'. Choose 'sample', 'webcam', or 'stream'.")
 
         if not self.cap.isOpened():
-            err_msg = (
-                f"Failed to open webcam index {self.webcam_index}. Device may be in use, disconnected, or permission denied."
-                if self.source_type == "webcam"
-                else f"Could not read video stream from '{self.video_path}'."
-            )
+            if self.source_type == "webcam":
+                err_msg = (
+                    f"Failed to open webcam index {self.webcam_index}. "
+                    "Device may be in use, disconnected, or permission denied."
+                )
+            elif self.source_type == "stream":
+                err_msg = f"Could not open network video stream from '{self.video_path}'."
+            else:
+                err_msg = f"Could not read video stream from '{self.video_path}'."
             logger.error(err_msg)
             self.release()
             raise RuntimeError(err_msg)
@@ -94,13 +109,17 @@ class VideoSource:
         return True
 
     def read(self) -> tuple[bool, np.ndarray | None]:
-        """Read the next video frame, rewinding sample video if loop is enabled."""
+        """
+        Read the next video frame.
+        Rewinds sample video if EOF is reached and loop is enabled.
+        Never seeks or rewinds on network streams or live webcams.
+        """
         if not self.is_opened or self.cap is None:
             return False, None
 
         ret, frame = self.cap.read()
         if not ret:
-            if self.source_type in ("sample", "stream") and self.loop:
+            if self.source_type == "sample" and self.loop:
                 logger.debug("End of sample video reached. Rewinding to frame 0.")
                 self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
                 ret, frame = self.cap.read()

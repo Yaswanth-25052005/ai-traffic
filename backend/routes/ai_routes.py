@@ -6,6 +6,7 @@ and stream live annotated MJPEG video.
 """
 
 import logging
+from urllib.parse import urlparse
 from flask import Blueprint, jsonify, request, Response
 
 from ai.video_pipeline import get_pipeline
@@ -45,10 +46,12 @@ def start_ai_pipeline():
     Start the AI detection and tracking pipeline.
     
     Optional JSON payload:
-        - source_type: 'sample' or 'webcam' (default: 'sample')
-        - video_path: string path to video file (optional)
+        - source_type: 'sample', 'webcam', or 'stream' (default: 'sample')
+        - video_path: string path to video file or network stream URL (e.g. ESP32-CAM)
         - webcam_index: integer index for camera device (default: 0)
         - conf_threshold: float confidence threshold between 0.05 and 1.0 (default: 0.35)
+        - counting_line: preset ('lower', 'mid', 'upper') or list of two coordinate points
+        - direction: 'both', 'down', 'up', 'left', or 'right' (default: 'both')
     
     Response:
         JSON with success status, message, and current status.
@@ -65,7 +68,7 @@ def start_ai_pipeline():
         }), 400
 
     data = request.get_json(silent=True) or {}
-    source_type = data.get("source_type", "sample")
+    source_type = str(data.get("source_type", "sample")).lower()
     video_path = data.get("video_path")
     webcam_index = data.get("webcam_index", 0)
     conf_threshold = data.get("conf_threshold", 0.35)
@@ -73,11 +76,47 @@ def start_ai_pipeline():
     direction = str(data.get("direction", "both")).lower()
 
     # Input validation
-    if source_type not in ("sample", "webcam"):
+    if source_type not in ("sample", "webcam", "stream"):
         return jsonify({
             "error": "ValidationError",
-            "message": "source_type must be either 'sample' or 'webcam'.",
+            "message": "source_type must be one of: 'sample', 'webcam', 'stream'.",
         }), 400
+
+    if source_type == "stream":
+        if not video_path or not isinstance(video_path, str) or not video_path.strip():
+            return jsonify({
+                "error": "ValidationError",
+                "message": "A non-empty stream URL ('video_path') is required when source_type is 'stream'.",
+            }), 400
+
+        stream_url = video_path.strip()
+        try:
+            parsed = urlparse(stream_url)
+        except Exception:
+            return jsonify({
+                "error": "ValidationError",
+                "message": "Invalid stream URL provided.",
+            }), 400
+
+        if parsed.scheme.lower() not in ("http", "https"):
+            return jsonify({
+                "error": "ValidationError",
+                "message": "Stream URL must use http or https scheme.",
+            }), 400
+
+        if not parsed.hostname:
+            return jsonify({
+                "error": "ValidationError",
+                "message": "Stream URL must include a valid hostname or IP address.",
+            }), 400
+
+        if parsed.username or parsed.password:
+            return jsonify({
+                "error": "ValidationError",
+                "message": "Stream URLs containing embedded authentication credentials are not permitted.",
+            }), 400
+
+        video_path = stream_url
 
     if direction not in ("both", "down", "up", "left", "right"):
         return jsonify({

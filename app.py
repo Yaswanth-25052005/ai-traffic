@@ -100,6 +100,21 @@ def create_app(config_name: str | None = None) -> Flask:
     app.register_blueprint(web_bp)
     app.register_blueprint(api_bp)
 
+    # Phase 7: Initialize background MQTT communication service if configured
+    if app.config.get("MQTT_AUTO_CONNECT", True) and not app.config.get("TESTING", False):
+        import os
+        # Avoid spawning duplicate MQTT clients when Werkzeug reloader monitor runs
+        is_reloader_worker = os.environ.get("WERKZEUG_RUN_MAIN") == "true"
+        is_debug = app.config.get("DEBUG", False)
+        if not is_debug or is_reloader_worker:
+            try:
+                from iot.mqtt_service import get_mqtt_service
+                mqtt_svc = get_mqtt_service()
+                mqtt_svc.start()
+                app.logger.info("Local MQTT client started in background thread")
+            except Exception as mqtt_err:
+                app.logger.warning("Could not start background MQTT client: %s. Running without MQTT.", mqtt_err)
+
     # --------------------------------------------------------------------------
     # Health Check Route
     # --------------------------------------------------------------------------
@@ -107,11 +122,35 @@ def create_app(config_name: str | None = None) -> Flask:
     @app.route("/health", methods=["GET"])
     def health_check():
         """
-        Health-check endpoint indicating application and database status.
-        Preserves compatibility with Phase 1 while reporting database health.
+        Health-check endpoint indicating application, database, and MQTT connectivity status.
+        Preserves compatibility with Phase 1-6 while reporting IoT status.
         """
         app.logger.debug("Health check accessed from %s", request.remote_addr)
         db_healthy, db_message = check_db_health(app.config.get("DATABASE_PATH"))
+
+        # Inquire MQTT client status safely
+        try:
+            from iot.mqtt_service import get_mqtt_service
+            mqtt_svc = get_mqtt_service()
+            mqtt_state = mqtt_svc.connection_state
+        except Exception:
+            mqtt_state = "unavailable"
+
+        # Inquire AI pipeline status safely
+        try:
+            from ai.video_pipeline import get_pipeline
+            pipe = get_pipeline()
+            ai_status = {"state": pipe.state, "source": pipe.source_name}
+        except Exception:
+            ai_status = {"state": "stopped", "source": "None"}
+
+        # Inquire simulator status safely
+        try:
+            from iot.simulator_manager import get_simulator_manager
+            sim_mgr = get_simulator_manager()
+            sim_status = {"is_running": sim_mgr.is_running(), "pid": sim_mgr.pid}
+        except Exception:
+            sim_status = {"is_running": False, "pid": None}
 
         return jsonify(
             {
@@ -124,6 +163,12 @@ def create_app(config_name: str | None = None) -> Flask:
                     "status": "connected" if db_healthy else "unhealthy",
                     "message": db_message,
                 },
+                "mqtt": {
+                    "status": mqtt_state,
+                    "broker": f"{app.config.get('MQTT_BROKER')}:{app.config.get('MQTT_PORT')}",
+                },
+                "ai_pipeline": ai_status,
+                "simulator": sim_status,
             }
         ), 200
 
@@ -175,6 +220,27 @@ def create_app(config_name: str | None = None) -> Flask:
 app = create_app()
 
 if __name__ == "__main__":
+    import atexit
+
+    def _cleanup_on_shutdown():
+        try:
+            from ai.video_pipeline import get_pipeline
+            get_pipeline().stop()
+        except Exception:
+            pass
+        try:
+            from iot.mqtt_service import get_mqtt_service
+            get_mqtt_service().stop()
+        except Exception:
+            pass
+        try:
+            from iot.simulator_manager import get_simulator_manager
+            get_simulator_manager().stop()
+        except Exception:
+            pass
+
+    atexit.register(_cleanup_on_shutdown)
+
     host = app.config.get("HOST", "127.0.0.1")
     port = app.config.get("PORT", 5000)
     debug = app.config.get("DEBUG", False)
